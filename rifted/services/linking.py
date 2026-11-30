@@ -8,7 +8,7 @@ from typing import Any
 
 from ..config import Config
 from ..db import Supabase, SupabaseError
-from ..minecraft import MinecraftProfile, MinecraftService, PlayerLookupError
+from ..minecraft import MinecraftProfile, MinecraftService, PlayerLookupError, offline_uuid
 
 log = logging.getLogger(__name__)
 
@@ -47,6 +47,17 @@ class LinkingService:
             "discord_links", params={"minecraft_uuid": f"eq.{minecraft_uuid}"}
         )
 
+    async def get_link_by_name(self, minecraft_name: str) -> dict[str, Any] | None:
+        """Find a link by name, ignoring case (offline-mode names are case-sensitive UUIDs)."""
+        rows = await self.db.select(
+            "discord_links", params={"minecraft_name": f"ilike.{minecraft_name}"}
+        )
+        wanted = minecraft_name.casefold()
+        for row in rows:
+            if str(row.get("minecraft_name", "")).casefold() == wanted:
+                return row
+        return None
+
     async def list_links(self) -> list[dict[str, Any]]:
         return await self.db.select("discord_links", order="created_at.asc")
 
@@ -64,6 +75,8 @@ class LinkingService:
             raise LinkError(str(exc)) from exc
 
         other = await self.get_link_by_uuid(profile.uuid)
+        if other is None:
+            other = await self.get_link_by_name(profile.name)
         if other and other["discord_id"] != str(discord_id):
             raise LinkError(
                 f"**{profile.name}** is already linked to another Discord account. "
@@ -110,11 +123,25 @@ class LinkingService:
             await self.db.delete("link_codes", {"code": f"eq.{code}"})
             raise LinkError("That link code has expired. Run `/link` in Discord to get a new one.")
 
-        if row["minecraft_uuid"] != minecraft_uuid:
-            raise LinkError(
-                "This code was generated for a different Minecraft account. "
-                "Run `/link` in Discord with the correct username."
-            )
+        if self.config.mc_online_mode:
+            if row["minecraft_uuid"] != minecraft_uuid:
+                raise LinkError(
+                    "This code was generated for a different Minecraft account. "
+                    "Run `/link` in Discord with the correct username."
+                )
+        else:
+            if str(row.get("minecraft_name", "")).casefold() != minecraft_name.casefold():
+                raise LinkError(
+                    "This code was generated for a different Minecraft account. "
+                    "Run `/link` in Discord with the correct username."
+                )
+            expected_uuid = offline_uuid(minecraft_name)
+            if expected_uuid != minecraft_uuid:
+                raise LinkError(
+                    "The server sent an unexpected offline UUID for this username. "
+                    "Make sure the bot and the Minecraft server use the same online-mode setting."
+                )
+            minecraft_uuid = expected_uuid
 
         discord_id = row["discord_id"]
         existing = await self.get_link(int(discord_id))
@@ -123,6 +150,8 @@ class LinkingService:
                 f"This Discord account is already linked to **{existing['minecraft_name']}**."
             )
         other = await self.get_link_by_uuid(minecraft_uuid)
+        if other is None:
+            other = await self.get_link_by_name(minecraft_name)
         if other:
             raise LinkError("This Minecraft account is already linked to another Discord account.")
 

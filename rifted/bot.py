@@ -101,7 +101,10 @@ class RiftedBot(commands.Bot):
         self.db = Supabase(self.config.supabase_url, self.config.supabase_key, self.session)
         await ensure_database(self.config)
         self.minecraft = MinecraftService(
-            self.config.mc_host, self.config.mc_port, session=self.session
+            self.config.mc_host,
+            self.config.mc_port,
+            session=self.session,
+            online_mode=self.config.mc_online_mode,
         )
         self.rcon = RconClient(
             self.config.rcon_host, self.config.rcon_port, self.config.rcon_password
@@ -130,6 +133,16 @@ class RiftedBot(commands.Bot):
                 self.tree.copy_global_to(guild=guild)
                 synced = await self.tree.sync(guild=guild)
                 log.info("Synced %s slash commands to guild %s", len(synced), self.config.guild_id)
+
+                # Guild commands are live now, so stale global commands only cause
+                # every command to show up twice. Clear them after the guild sync
+                # so a failed guild sync cannot leave the bot without commands.
+                self.tree.clear_commands(guild=None)
+                try:
+                    await self.tree.sync()
+                    log.info("Cleared old global slash commands (using guild sync)")
+                except Exception:
+                    log.exception("Could not clear old global slash commands")
             else:
                 synced = await self.tree.sync()
                 log.info("Synced %s global slash commands", len(synced))

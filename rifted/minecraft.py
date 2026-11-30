@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import logging
 import re
 import time
@@ -32,6 +33,19 @@ def normalize_uuid(value: str) -> str:
     if len(raw) != 32:
         raise ValueError("UUID must contain 32 hexadecimal characters")
     return str(uuid.UUID(raw))
+
+
+def offline_uuid(name: str) -> str:
+    """Return the UUID a vanilla server uses for ``name`` with online-mode=false.
+
+    This mirrors Java's ``UUID.nameUUIDFromBytes("OfflinePlayer:" + name)``:
+    MD5 based, version 3, IETF variant. The name is case-sensitive, exactly
+    like the server.
+    """
+    digest = bytearray(hashlib.md5(f"OfflinePlayer:{name}".encode("utf-8")).digest())
+    digest[6] = (digest[6] & 0x0F) | 0x30
+    digest[8] = (digest[8] & 0x3F) | 0x80
+    return str(uuid.UUID(bytes=bytes(digest)))
 
 
 @dataclass
@@ -78,11 +92,13 @@ class MinecraftService:
         port: int = 25565,
         *,
         session: aiohttp.ClientSession,
+        online_mode: bool = True,
         cache_seconds: int = 30,
     ):
         self.host = host
         self.port = port
         self.session = session
+        self.online_mode = online_mode
         self.cache_seconds = cache_seconds
         self._cached: ServerStatus | None = None
         self._cached_at = 0.0
@@ -139,6 +155,9 @@ class MinecraftService:
                 "That is not a valid Minecraft username (3-16 characters, letters, numbers or underscore).",
                 not_found=True,
             )
+
+        if not self.online_mode:
+            return MinecraftProfile(uuid=offline_uuid(name), name=name)
 
         # Mojang first.
         try:

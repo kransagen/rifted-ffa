@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from rifted.minecraft import MinecraftProfile
+from rifted.minecraft import MinecraftProfile, offline_uuid
 from rifted.services.linking import LinkError, LinkingService
 
 UUID = "069a79f4-44e9-4726-a5be-fca90e38aaf5"
@@ -15,8 +15,9 @@ PAST = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
 
 
 def make_service() -> LinkingService:
-    config = SimpleNamespace(link_code_ttl_seconds=900)
+    config = SimpleNamespace(link_code_ttl_seconds=900, mc_online_mode=True)
     db = AsyncMock()
+    db.select.return_value = []
     minecraft = AsyncMock()
     minecraft.lookup_player.return_value = MinecraftProfile(uuid=UUID, name="Notch")
     return LinkingService(config, db, minecraft)
@@ -106,3 +107,49 @@ async def test_start_refuses_when_already_linked():
     with pytest.raises(LinkError):
         await service.start(123, "Notch")
     service.minecraft.lookup_player.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_confirm_offline_mode_accepts_case_insensitive_name():
+    service = make_service()
+    service.config.mc_online_mode = False
+    code_row = {
+        "code": "ABC123",
+        "discord_id": "42",
+        "minecraft_uuid": offline_uuid("Notch"),
+        "minecraft_name": "Notch",
+        "expires_at": FUTURE,
+        "consumed": False,
+    }
+    service.db.select_one.side_effect = [code_row, None, None]
+    link_row = {
+        "id": "link-id",
+        "discord_id": "42",
+        "minecraft_uuid": offline_uuid("notch"),
+        "minecraft_name": "notch",
+    }
+    service.db.insert.return_value = [link_row]
+
+    linked = await service.confirm("abc123", offline_uuid("notch"), "notch")
+
+    assert linked == link_row
+    inserted = service.db.insert.await_args.args[1]
+    assert inserted["minecraft_uuid"] == offline_uuid("notch")
+    assert inserted["minecraft_name"] == "notch"
+
+
+@pytest.mark.asyncio
+async def test_confirm_offline_mode_rejects_another_name():
+    service = make_service()
+    service.config.mc_online_mode = False
+    service.db.select_one.return_value = {
+        "code": "ABC123",
+        "discord_id": "42",
+        "minecraft_uuid": offline_uuid("Notch"),
+        "minecraft_name": "Notch",
+        "expires_at": FUTURE,
+        "consumed": False,
+    }
+    with pytest.raises(LinkError):
+        await service.confirm("ABC123", offline_uuid("Other"), "Other")
+    service.db.insert.assert_not_awaited()

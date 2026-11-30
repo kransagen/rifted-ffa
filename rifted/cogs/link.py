@@ -201,8 +201,6 @@ class LinkCog(commands.Cog):
     async def on_member_update(self, before: discord.Member, after: discord.Member) -> None:
         if [r.id for r in before.roles] == [r.id for r in after.roles]:
             return
-        if not self.bot.config.role_mappings:
-            return
         linked = await self.bot.linking.get_link(after.id)
         if not linked:
             return

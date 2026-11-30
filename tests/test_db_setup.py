@@ -13,6 +13,7 @@ EXPECTED_TABLES = (
     "tickets",
     "polls",
     "poll_votes",
+    "role_mappings",
     "role_sync_log",
 )
 

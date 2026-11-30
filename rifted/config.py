@@ -82,6 +82,7 @@ class Config:
     brand_color: int
     mc_host: str
     mc_port: int
+    mc_online_mode: bool
     discord_invite: str
 
     supabase_url: str
@@ -191,6 +192,7 @@ class Config:
             brand_color=_color("BOT_COLOR", 0x8B5CF6),
             mc_host=mc_host,
             mc_port=_int("MC_PORT", 25565) or 25565,
+            mc_online_mode=_bool("MC_ONLINE_MODE", True),
             discord_invite=_str("DISCORD_INVITE"),
             supabase_url=supabase_url,
             supabase_key=supabase_key,
@@ -240,7 +242,10 @@ class Config:
         if self.rcon_enabled and not self.rcon_password:
             warnings.append("RCON_ENABLED is true but RCON_PASSWORD is empty - LuckPerms sync will fail.")
         if not self.role_mappings:
-            warnings.append("No role mappings configured - Discord roles will not be synced to LuckPerms.")
+            warnings.append(
+                "No role mappings in .env - use /rolesync add in Discord or set "
+                "ROLE_MAPPINGS/MOD_ROLE_IDS."
+            )
         if self.staff_role_id is None:
             warnings.append("STAFF_ROLE_ID is not set - staff-only commands fall back to Discord permissions.")
         if self.reports_channel_id is None:

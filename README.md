@@ -6,8 +6,8 @@ Discord bot for the **RIFTED FFA** Minecraft server. It replaces the account lin
 
 ## Features
 
-- 🔗 **Account linking** – Minecraft account verification with a short in-game code
-- 🛡️ **LuckPerms role sync** – Discord roles are applied to LuckPerms groups over RCON
+- 🔗 **Account linking** – Minecraft account verification with a short in-game code, online-mode and offline-mode servers
+- 🛡️ **LuckPerms role sync** – Discord roles are applied to LuckPerms groups over RCON; mappings can be managed with `/rolesync add`, `/rolesync remove` and `/rolesync list`
 - 🚨 **Reports** – guided report flow, statuses, archive and a private staff/reporter channel
 - 🎫 **Tickets** – panel, private channels, claim, add member and HTML transcript
 - 📡 **Server stats** – `/status`, live player-count voice channels, presence, MOTD and ping
@@ -59,6 +59,16 @@ You can also run the setup without starting the bot:
 
 If `SUPABASE_DB_URL` is not set, automatic setup is skipped and the bot expects the tables to exist already. In that case run [`rifted/sql/schema.sql`](rifted/sql/schema.sql) once in the Supabase SQL editor.
 
+### Offline-mode servers
+
+If `server.properties` contains `online-mode=false`, set:
+
+```dotenv
+MC_ONLINE_MODE=false
+```
+
+The bot then skips the Mojang lookup and derives the same offline UUID as the server (`OfflinePlayer:<name>`). Linking works for players without a premium account. Existing links from an online-mode setup must be re-created after switching, because the UUID changes. If you run a proxy with UUID forwarding, keep `MC_ONLINE_MODE=true`.
+
 ### Required Discord intents
 
 In the Discord Developer Portal enable:
@@ -82,6 +92,10 @@ The full list is in [`.env.example`](.env.example). The most important values:
 DISCORD_TOKEN=...
 DISCORD_CLIENT_ID=...
 DISCORD_GUILD_ID=...
+
+MC_HOST=play.yourserver.com
+MC_PORT=25565
+MC_ONLINE_MODE=true
 
 SUPABASE_URL=https://xxxx.supabase.co
 SUPABASE_SERVICE_KEY=...
@@ -109,6 +123,16 @@ API_KEY=a-long-random-secret
 `SUPABASE_SERVICE_KEY` is server-side only. Never put it in a client, plugin or public repository. `SUPABASE_DB_URL` contains the database password, so keep it in `.env` only as well.
 
 > The bot creates the RIFTED FFA Supabase tables automatically when `SUPABASE_DB_URL` is set. The schema lives in [`rifted/sql/schema.sql`](rifted/sql/schema.sql) and is applied on every startup.
+
+### Role → LuckPerms mappings
+
+Staff can manage mappings directly in Discord:
+
+- `/rolesync add <role> <group>` – map a Discord role to a LuckPerms group. The mapping is stored in Supabase and applied immediately to linked members who have the role.
+- `/rolesync remove <role> [group]` – remove a mapping (or a single group). The bot removes the group from members who no longer get it from another mapping.
+- `/rolesync list` – show all mappings and whether they come from `.env` or Discord.
+
+Mappings from `.env` (`MOD_ROLE_IDS`, `ROLE_MAPPINGS`) are still supported and are merged with the Discord-managed ones.
 
 ## Commands
 
@@ -139,6 +163,9 @@ API_KEY=a-long-random-secret
 | `/poll history` | staff | Last polls |
 | `/rolesync member` | staff | Re-sync one member |
 | `/rolesync all` | staff | Re-sync all linked members |
+| `/rolesync add <role> <group>` | staff | Map a Discord role to a LuckPerms group |
+| `/rolesync remove <role> [group]` | staff | Remove a role mapping or one group |
+| `/rolesync list` | staff | List all role mappings |
 | `/linkinfo` | staff | Link diagnostics |
 | `/rifted` | staff | Bot diagnostics |
 

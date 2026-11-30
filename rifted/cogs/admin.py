@@ -8,6 +8,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from .. import theme, ui
+from ..services.luckperms import GROUP_RE
 
 log = logging.getLogger(__name__)
 
@@ -82,6 +83,182 @@ class AdminCog(commands.Cog):
                 f"Reconciled **{synced}** linked member(s) in **{elapsed}s**.\n"
                 f"Members no longer in the server: **{missing}**",
                 title="LuckPerms sync finished",
+                config=self.bot.config,
+            )
+        )
+
+    @sync_group.command(name="add", description="Map a Discord role to a LuckPerms group.")
+    @app_commands.guild_only()
+    @app_commands.describe(
+        role="Discord role to map",
+        group="LuckPerms group name, for example vip",
+    )
+    async def add_mapping(
+        self, interaction: discord.Interaction, role: discord.Role, group: str
+    ) -> None:
+        if not self._is_staff(interaction):
+            await interaction.response.send_message(
+                embed=theme.error("Staff only.", config=self.bot.config), ephemeral=True
+            )
+            return
+        group = group.strip()
+        if not GROUP_RE.fullmatch(group):
+            await interaction.response.send_message(
+                embed=theme.error(
+                    "LuckPerms group names may only contain letters, numbers, `_`, `.` and `-` "
+                    "(max 64 characters).",
+                    config=self.bot.config,
+                ),
+                ephemeral=True,
+            )
+            return
+        if role.is_default():
+            await interaction.response.send_message(
+                embed=theme.error(
+                    "The @everyone role cannot be mapped.", config=self.bot.config
+                ),
+                ephemeral=True,
+            )
+            return
+
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            await self.bot.luckperms.add_mapping(role.id, group, interaction.user.id)
+        except Exception:
+            log.exception("Could not save role mapping")
+            await interaction.edit_original_response(
+                embed=theme.error(
+                    "Could not save the mapping. Check the bot logs.",
+                    config=self.bot.config,
+                )
+            )
+            return
+
+        synced = await self.bot.luckperms.reconcile_members(role.members)
+        await interaction.edit_original_response(
+            embed=theme.success(
+                f"Saved mapping {role.mention} → `{group}`.\n"
+                f"Synced **{synced}** linked member(s) that have this role.\n"
+                "Run `/rolesync all` for a full server resync.",
+                title="Role mapping saved",
+                config=self.bot.config,
+            )
+        )
+
+    @sync_group.command(name="remove", description="Remove a Discord role to LuckPerms mapping.")
+    @app_commands.guild_only()
+    @app_commands.describe(
+        role="Discord role whose mapping should be removed",
+        group="Optional: only remove this LuckPerms group",
+    )
+    async def remove_mapping(
+        self,
+        interaction: discord.Interaction,
+        role: discord.Role,
+        group: str | None = None,
+    ) -> None:
+        if not self._is_staff(interaction):
+            await interaction.response.send_message(
+                embed=theme.error("Staff only.", config=self.bot.config), ephemeral=True
+            )
+            return
+        group = group.strip() if group else None
+        if group and not GROUP_RE.fullmatch(group):
+            await interaction.response.send_message(
+                embed=theme.error("Invalid LuckPerms group name.", config=self.bot.config),
+                ephemeral=True,
+            )
+            return
+
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            removed = await self.bot.luckperms.remove_mapping(role.id, group)
+        except Exception:
+            log.exception("Could not remove role mapping")
+            await interaction.edit_original_response(
+                embed=theme.error(
+                    "Could not remove the mapping. Check the bot logs.",
+                    config=self.bot.config,
+                )
+            )
+            return
+
+        env_groups = {
+            mapping.group
+            for mapping in self.bot.luckperms.env_mappings_for_role(role.id)
+        }
+        if not removed:
+            if env_groups:
+                text = (
+                    f"{role.mention} is mapped from `.env` (`ROLE_MAPPINGS` / `MOD_ROLE_IDS`), "
+                    "so it cannot be removed here. Edit `.env` and restart the bot."
+                )
+            else:
+                text = f"No Discord-managed mapping found for {role.mention}."
+            await interaction.edit_original_response(
+                embed=theme.warning(text, config=self.bot.config)
+            )
+            return
+
+        holders = await self.bot.luckperms.group_holder_ids(removed)
+        members = [interaction.guild.get_member(discord_id) for discord_id in holders]
+        synced = await self.bot.luckperms.reconcile_members(
+            member for member in members if member is not None
+        )
+        text = (
+            f"Removed {role.mention} → "
+            + ", ".join(f"`{name}`" for name in removed)
+            + f".\nReconciled **{synced}** affected linked member(s)."
+        )
+        still_env = sorted(env_groups & set(removed))
+        if still_env:
+            text += (
+                "\n\n⚠️ These groups are still mapped from `.env`: "
+                + ", ".join(f"`{name}`" for name in still_env)
+                + ". Edit `.env` and restart the bot to remove them completely."
+            )
+        await interaction.edit_original_response(
+            embed=theme.success(
+                text, title="Role mapping removed", config=self.bot.config
+            )
+        )
+
+    @sync_group.command(name="list", description="List Discord role to LuckPerms mappings.")
+    @app_commands.guild_only()
+    async def list_mappings(self, interaction: discord.Interaction) -> None:
+        if not self._is_staff(interaction):
+            await interaction.response.send_message(
+                embed=theme.error("Staff only.", config=self.bot.config), ephemeral=True
+            )
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+
+        lines: list[str] = []
+        for mapping in self.bot.config.role_mappings:
+            role = interaction.guild.get_role(mapping.role_id)
+            role_text = role.mention if role else f"`{mapping.role_id}` (missing role)"
+            lines.append(f"{role_text} → `{mapping.group}` · `.env`")
+
+        for row in await self.bot.luckperms.mapping_rows():
+            try:
+                role_id = int(row["discord_role_id"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            role = interaction.guild.get_role(role_id)
+            role_text = role.mention if role else f"`{role_id}` (missing role)"
+            lines.append(f"{role_text} → `{row.get('group_name', '?')}` · Discord")
+
+        description = (
+            "\n".join(lines)
+            if lines
+            else "No mappings yet. Add one with `/rolesync add`."
+        )
+        if len(description) > 4000:
+            description = description[:3990] + "\n…"
+        await interaction.edit_original_response(
+            embed=theme.embed(
+                title="🔁 Role → LuckPerms mappings",
+                description=description,
                 config=self.bot.config,
             )
         )

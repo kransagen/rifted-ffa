@@ -20,6 +20,7 @@ def make_service(mappings):
     rcon.command.return_value = "Set mod for user"
     db = AsyncMock()
     db.insert.return_value = [{"id": 1}]
+    db.select.return_value = []
     return LuckPermsService(config, rcon, db), rcon
 
 
@@ -56,3 +57,53 @@ async def test_removing_last_mapped_role_removes_group():
     await service.apply_changed_roles(member_with_roles(), {1, 2}, LINKED)
     commands = [call.args[0] for call in rcon.command.await_args_list]
     assert commands == ["lp user 069a79f4-44e9-4726-a5be-fca90e38aaf5 parent remove mod"]
+
+
+@pytest.mark.asyncio
+async def test_database_mappings_are_merged_with_env_mappings():
+    service, rcon = make_service([RoleMapping(1, "mod")])
+
+    async def select(table, **kwargs):
+        if table == "role_mappings":
+            return [{"discord_role_id": "3", "group_name": "vip"}]
+        return []
+
+    service.db.select.side_effect = select
+    await service.reconcile(member_with_roles(1, 3), LINKED)
+    commands = [call.args[0] for call in rcon.command.await_args_list]
+    assert "lp user 069a79f4-44e9-4726-a5be-fca90e38aaf5 parent add mod" in commands
+    assert "lp user 069a79f4-44e9-4726-a5be-fca90e38aaf5 parent add vip" in commands
+
+
+@pytest.mark.asyncio
+async def test_reconcile_removes_groups_that_are_no_longer_mapped():
+    service, rcon = make_service([])
+
+    async def select(table, **kwargs):
+        if table == "role_sync_log":
+            return [{"group_name": "vip"}]
+        return []
+
+    service.db.select.side_effect = select
+    await service.reconcile(member_with_roles(), LINKED)
+    commands = [call.args[0] for call in rcon.command.await_args_list]
+    assert commands == ["lp user 069a79f4-44e9-4726-a5be-fca90e38aaf5 parent remove vip"]
+
+
+@pytest.mark.asyncio
+async def test_remove_all_clears_env_and_database_groups():
+    service, rcon = make_service([RoleMapping(1, "mod")])
+
+    async def select(table, **kwargs):
+        if table == "role_mappings":
+            return [{"discord_role_id": "3", "group_name": "vip"}]
+        if table == "role_sync_log":
+            return [{"group_name": "helper"}]
+        return []
+
+    service.db.select.side_effect = select
+    await service.remove_all(member_with_roles(), LINKED)
+    commands = [call.args[0] for call in rcon.command.await_args_list]
+    assert "lp user 069a79f4-44e9-4726-a5be-fca90e38aaf5 parent remove mod" in commands
+    assert "lp user 069a79f4-44e9-4726-a5be-fca90e38aaf5 parent remove vip" in commands
+    assert "lp user 069a79f4-44e9-4726-a5be-fca90e38aaf5 parent remove helper" in commands

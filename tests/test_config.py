@@ -15,6 +15,7 @@ def env(monkeypatch):
         "API_KEY": "a-very-long-secret",
         "MC_HOST": "play.rifted.test",
         "MC_PORT": "25565",
+        "MC_ONLINE_MODE": "false",
         "MOD_ROLE_IDS": "111111111111111111, 222222222222222222",
         "MOD_GROUP": "mod",
         "ROLE_MAPPINGS": "333333333333333333:vip,444444444444444444:mvp",
@@ -37,6 +38,7 @@ def test_config_parses_role_mappings(env):
     assert config.supabase_url == "https://example.supabase.co"
     assert config.supabase_db_url == "postgresql://postgres:secret@db.example.supabase.co:5432/postgres"
     assert config.mc_address == "play.rifted.test"
+    assert config.mc_online_mode is False
     assert config.staff_role_id == 555555555555555555
 
 
@@ -64,3 +66,8 @@ def test_config_warns_when_database_url_is_missing(env):
     config = Config.load()
     warnings = config.validate_for_features()
     assert any("SUPABASE_DB_URL" in warning for warning in warnings)
+
+
+def test_config_online_mode_defaults_to_true(env):
+    env.delenv("MC_ONLINE_MODE", raising=False)
+    assert Config.load().mc_online_mode is True

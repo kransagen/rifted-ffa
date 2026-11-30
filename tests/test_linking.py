@@ -5,7 +5,7 @@ import struct
 import pytest
 
 from rifted.services.linking import generate_code
-from rifted.minecraft import normalize_uuid
+from rifted.minecraft import MinecraftService, normalize_uuid, offline_uuid
 from rifted.rcon import SERVERDATA_EXECCOMMAND, encode_packet
 
 
@@ -24,6 +24,20 @@ def test_normalize_uuid_accepts_both_formats():
 def test_normalize_uuid_rejects_garbage():
     with pytest.raises(ValueError):
         normalize_uuid("not-a-uuid")
+
+
+def test_offline_uuid_matches_java_offline_player_uuid():
+    assert offline_uuid("Notch") == "b50ad385-829d-3141-a216-7e7d7539ba7f"
+    assert offline_uuid("Player_1") == "914e9094-dd43-376a-a052-b63bf94389aa"
+    assert offline_uuid("Notch") != offline_uuid("notch")
+
+
+@pytest.mark.asyncio
+async def test_offline_lookup_does_not_call_mojang():
+    service = MinecraftService("localhost", session=None, online_mode=False)
+    profile = await service.lookup_player("Notch")
+    assert profile.uuid == offline_uuid("Notch")
+    assert profile.name == "Notch"
 
 
 def test_rcon_packet_layout():
