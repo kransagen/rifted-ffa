@@ -86,6 +86,7 @@ class Config:
 
     supabase_url: str
     supabase_key: str
+    supabase_db_url: str
 
     rcon_enabled: bool
     rcon_host: str
@@ -137,6 +138,12 @@ class Config:
         token = _str("DISCORD_TOKEN", required=True)
         supabase_url = _str("SUPABASE_URL", required=True).rstrip("/")
         supabase_key = _str("SUPABASE_SERVICE_KEY", required=True)
+        supabase_db_url = _str("SUPABASE_DB_URL")
+        if supabase_db_url and not supabase_db_url.startswith(("postgres://", "postgresql://")):
+            raise ConfigError(
+                "SUPABASE_DB_URL must be a Postgres connection string "
+                "(postgresql://user:password@host:5432/postgres)."
+            )
         api_key = _str("API_KEY", required=True)
         mc_host = _str("MC_HOST", required=True)
 
@@ -187,6 +194,7 @@ class Config:
             discord_invite=_str("DISCORD_INVITE"),
             supabase_url=supabase_url,
             supabase_key=supabase_key,
+            supabase_db_url=supabase_db_url,
             rcon_enabled=_bool("RCON_ENABLED", True),
             rcon_host=_str("RCON_HOST", "127.0.0.1") or "127.0.0.1",
             rcon_port=_int("RCON_PORT", 25575) or 25575,
@@ -224,6 +232,11 @@ class Config:
     def validate_for_features(self) -> list[str]:
         """Return a list of human readable warnings for optional features."""
         warnings: list[str] = []
+        if not self.supabase_db_url:
+            warnings.append(
+                "SUPABASE_DB_URL is not set - automatic database setup is disabled. "
+                "Run rifted/sql/schema.sql once in the Supabase SQL editor."
+            )
         if self.rcon_enabled and not self.rcon_password:
             warnings.append("RCON_ENABLED is true but RCON_PASSWORD is empty - LuckPerms sync will fail.")
         if not self.role_mappings:

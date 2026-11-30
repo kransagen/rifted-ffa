@@ -20,7 +20,7 @@ Discord bot for the **RIFTED FFA** Minecraft server. It replaces the account lin
 
 - Python **3.11+** (tested on Python 3.14)
 - Discord application with a bot token
-- Supabase project
+- Supabase project (the bot can create its own tables)
 - RCON enabled if you want LuckPerms sync and the in-game staff chat relay
 
 ## Setup
@@ -40,6 +40,24 @@ Fill in `.env`, then start the bot:
 ```
 
 On the first start the slash commands are registered. With `DISCORD_GUILD_ID` set they appear instantly; otherwise Discord may take a while to propagate global commands.
+
+### Database
+
+The bot configures its own Supabase schema. Add the **direct Postgres connection string** from *Project Settings → Database* to `.env`:
+
+```dotenv
+SUPABASE_DB_URL=postgresql://postgres:PASSWORD@db.xxxx.supabase.co:5432/postgres
+```
+
+On every startup the bot connects to Postgres and creates or upgrades all tables (`discord_links`, `link_codes`, `reports`, `tickets`, `polls`, `poll_votes`, `role_sync_log`). The bundled schema is idempotent, so restarting the bot is safe. URL-encode special characters in the password and use the direct connection on port `5432`, not the transaction pooler.
+
+You can also run the setup without starting the bot:
+
+```bash
+.venv/bin/python run.py --setup-db
+```
+
+If `SUPABASE_DB_URL` is not set, automatic setup is skipped and the bot expects the tables to exist already. In that case run [`rifted/sql/schema.sql`](rifted/sql/schema.sql) once in the Supabase SQL editor.
 
 ### Required Discord intents
 
@@ -67,6 +85,7 @@ DISCORD_GUILD_ID=...
 
 SUPABASE_URL=https://xxxx.supabase.co
 SUPABASE_SERVICE_KEY=...
+SUPABASE_DB_URL=postgresql://postgres:PASSWORD@db.xxxx.supabase.co:5432/postgres
 
 RCON_ENABLED=true
 RCON_HOST=127.0.0.1
@@ -87,9 +106,9 @@ API_PORT=8080
 API_KEY=a-long-random-secret
 ```
 
-`SUPABASE_SERVICE_KEY` is server-side only. Never put it in a client, plugin or public repository.
+`SUPABASE_SERVICE_KEY` is server-side only. Never put it in a client, plugin or public repository. `SUPABASE_DB_URL` contains the database password, so keep it in `.env` only as well.
 
-> The database schema is not part of this bot-only repository. The bot expects the RIFTED FFA Supabase tables (`discord_links`, `link_codes`, `reports`, `tickets`, `polls`, `poll_votes`, `role_sync_log`).
+> The bot creates the RIFTED FFA Supabase tables automatically when `SUPABASE_DB_URL` is set. The schema lives in [`rifted/sql/schema.sql`](rifted/sql/schema.sql) and is applied on every startup.
 
 ## Commands
 

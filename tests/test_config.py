@@ -11,6 +11,7 @@ def env(monkeypatch):
         "DISCORD_TOKEN": "token",
         "SUPABASE_URL": "https://example.supabase.co/",
         "SUPABASE_SERVICE_KEY": "service-key",
+        "SUPABASE_DB_URL": "postgresql://postgres:secret@db.example.supabase.co:5432/postgres",
         "API_KEY": "a-very-long-secret",
         "MC_HOST": "play.rifted.test",
         "MC_PORT": "25565",
@@ -34,6 +35,7 @@ def test_config_parses_role_mappings(env):
     assert (333333333333333333, "vip") in mapping
     assert (444444444444444444, "mvp") in mapping
     assert config.supabase_url == "https://example.supabase.co"
+    assert config.supabase_db_url == "postgresql://postgres:secret@db.example.supabase.co:5432/postgres"
     assert config.mc_address == "play.rifted.test"
     assert config.staff_role_id == 555555555555555555
 
@@ -49,3 +51,16 @@ def test_config_warns_when_optional_features_are_not_configured(env):
     warnings = config.validate_for_features()
     assert any("REPORTS_CHANNEL_ID" in warning for warning in warnings)
     assert any("RCON" in warning for warning in warnings)
+
+
+def test_config_rejects_non_postgres_database_url(env):
+    env.setenv("SUPABASE_DB_URL", "https://example.supabase.co")
+    with pytest.raises(ConfigError):
+        Config.load()
+
+
+def test_config_warns_when_database_url_is_missing(env):
+    env.delenv("SUPABASE_DB_URL", raising=False)
+    config = Config.load()
+    warnings = config.validate_for_features()
+    assert any("SUPABASE_DB_URL" in warning for warning in warnings)

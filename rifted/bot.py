@@ -12,6 +12,7 @@ from . import __version__, theme
 from .api import ApiServer
 from .config import Config
 from .db import Supabase
+from .db_setup import ensure_database
 from .minecraft import MinecraftService
 from .rcon import RconClient
 from .services.events import EventService
@@ -98,6 +99,7 @@ class RiftedBot(commands.Bot):
             headers={"User-Agent": f"RiftedFFA-Bot/{self.version}"}
         )
         self.db = Supabase(self.config.supabase_url, self.config.supabase_key, self.session)
+        await ensure_database(self.config)
         self.minecraft = MinecraftService(
             self.config.mc_host, self.config.mc_port, session=self.session
         )
