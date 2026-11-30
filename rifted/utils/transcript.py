@@ -1,0 +1,129 @@
+from __future__ import annotations
+
+import html
+from datetime import datetime
+
+import discord
+
+CSS = """
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 40px 16px;
+  background: #0b0712;
+  background-image: radial-gradient(circle at 20% 0%, #2b1454 0%, transparent 45%),
+                    radial-gradient(circle at 85% 10%, #3b1d6e 0%, transparent 40%);
+  color: #e9e4f5;
+  font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+.wrap { max-width: 980px; margin: 0 auto; }
+.header {
+  background: linear-gradient(135deg, #6d28d9 0%, #8b5cf6 55%, #a855f7 100%);
+  border-radius: 18px 18px 0 0;
+  padding: 26px 30px;
+}
+.header h1 { margin: 0; font-size: 26px; letter-spacing: 1.5px; color: #fff; }
+.header p { margin: 6px 0 0; color: #f1e9ff; opacity: .9; }
+.meta {
+  background: #171021; border: 1px solid #2c1b45; border-top: 0;
+  padding: 18px 30px; display: grid; gap: 6px; font-size: 14px;
+}
+.meta b { color: #c4b5fd; display: inline-block; min-width: 120px; }
+.messages { background: #120c1c; border: 1px solid #2c1b45; border-top: 0; padding: 22px 24px; }
+.message { display: flex; gap: 14px; padding: 10px 6px; border-radius: 10px; }
+.message:hover { background: #1a1029; }
+.avatar { width: 40px; height: 40px; border-radius: 50%; flex: 0 0 40px; background: #2c1b45; }
+.body { flex: 1; min-width: 0; }
+.author { color: #c4b5fd; font-weight: 600; font-size: 15px; }
+.author .bot { background: #8b5cf6; color: #fff; font-size: 10px; padding: 1px 5px; border-radius: 4px; margin-left: 6px; }
+.time { color: #7c6f93; font-size: 12px; margin-left: 8px; }
+.content { color: #ece7f7; font-size: 14.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 2px; }
+.attachments a { color: #a78bfa; font-size: 13px; }
+.empty { color: #7c6f93; text-align: center; padding: 30px; }
+.footer { text-align: center; color: #6b5d84; font-size: 12px; padding: 18px; }
+"""
+
+
+def _as_utc(value: datetime) -> datetime:
+    return value
+
+
+def build_transcript(
+    *,
+    ticket: dict,
+    messages: list[discord.Message],
+    guild_name: str,
+    brand: str = "RIFTED FFA",
+) -> str:
+    rows: list[str] = []
+    for message in messages:
+        author = html.escape(message.author.display_name)
+        username = html.escape(str(message.author))
+        avatar = message.author.display_avatar.url if message.author.display_avatar else ""
+        created = message.created_at.strftime("%Y-%m-%d %H:%M:%S UTC")
+        content = html.escape(message.content or "")
+        if not content and message.attachments:
+            content = "<i>(attachment only)</i>"
+        attachments = ""
+        if message.attachments:
+            links = "".join(
+                f'<div class="attachments"><a href="{html.escape(a.url)}" target="_blank" rel="noreferrer">'
+                f"📎 {html.escape(a.filename)}</a></div>"
+                for a in message.attachments
+            )
+            attachments = links
+        bot_badge = '<span class="bot">BOT</span>' if message.author.bot else ""
+        rows.append(
+            f"""
+            <div class="message">
+              <img class="avatar" src="{html.escape(avatar)}" alt="">
+              <div class="body">
+                <div><span class="author">{author}</span>{bot_badge}
+                  <span class="time">{html.escape(username)} • {created}</span></div>
+                <div class="content">{content}</div>
+                {attachments}
+              </div>
+            </div>"""
+        )
+
+    if not rows:
+        rows.append('<div class="empty">No messages were captured.</div>')
+
+    category = html.escape(str(ticket.get("category", "—")).title())
+    subject = html.escape(str(ticket.get("subject", "—")))
+    number = ticket.get("ticket_number", "—")
+    opened_by = html.escape(str(ticket.get("user_id", "—")))
+    closed_by = html.escape(str(ticket.get("closed_by") or "—"))
+    reason = html.escape(str(ticket.get("close_reason") or "—"))
+    created_at = html.escape(str(ticket.get("created_at", "—")))
+    closed_at = html.escape(str(ticket.get("closed_at") or "—"))
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{brand} • Ticket #{number}</title>
+<style>{CSS}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <h1>{brand} — TICKET #{number}</h1>
+    <p>{subject}</p>
+  </div>
+  <div class="meta">
+    <div><b>Server</b> {html.escape(guild_name)}</div>
+    <div><b>Category</b> {category}</div>
+    <div><b>Opened by</b> {opened_by}</div>
+    <div><b>Opened at</b> {created_at}</div>
+    <div><b>Closed by</b> {closed_by}</div>
+    <div><b>Closed at</b> {closed_at}</div>
+    <div><b>Close reason</b> {reason}</div>
+  </div>
+  <div class="messages">{''.join(rows)}</div>
+  <div class="footer">Generated by the {brand} bot • {len(messages)} message(s)</div>
+</div>
+</body>
+</html>
+"""

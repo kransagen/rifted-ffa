@@ -1,0 +1,565 @@
+from __future__ import annotations
+
+import asyncio
+import hmac
+import logging
+import time
+from typing import Any, TYPE_CHECKING
+
+import discord
+from aiohttp import web
+
+from . import ui
+from .config import Config
+from .minecraft import is_valid_username, normalize_uuid
+from .services.linking import LinkError
+from .services.polls import PollError, parse_duration
+from .services.reports import ReportError
+
+if TYPE_CHECKING:
+    from .bot import RiftedBot
+
+log = logging.getLogger(__name__)
+
+
+def _json(data: dict[str, Any], status: int = 200) -> web.Response:
+    return web.json_response(data, status=status)
+
+
+def _error(message: str, status: int = 400) -> web.Response:
+    return _json({"ok": False, "message": message}, status=status)
+
+
+class ApiServer:
+    """HTTP bridge used by the RIFTED FFA Paper plugin."""
+
+    def __init__(self, bot: "RiftedBot"):
+        self.bot = bot
+        self.config: Config = bot.config
+        self.runner: web.AppRunner | None = None
+        self.site: web.TCPSite | None = None
+        self.started_at = time.time()
+        self._tasks: set[asyncio.Task] = set()
+
+    def _spawn(self, coro) -> None:
+        task = asyncio.create_task(coro)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def start(self) -> None:
+        app = web.Application(middlewares=[self._auth_middleware])
+        app.router.add_get("/health", self.health)
+        app.router.add_post("/api/plugin/link", self.plugin_link)
+        app.router.add_get("/api/plugin/link/{uuid}", self.plugin_link_status)
+        app.router.add_post("/api/plugin/reports", self.plugin_report)
+        app.router.add_get(
+            "/api/plugin/reports/open/{uuid}", self.plugin_open_report
+        )
+        app.router.add_post("/api/plugin/staffchat", self.plugin_staffchat)
+        app.router.add_post("/api/plugin/giveaway", self.plugin_giveaway)
+        app.router.add_get("/api/plugin/polls/active", self.plugin_poll_active)
+        app.router.add_get("/api/plugin/polls/history", self.plugin_poll_history)
+        app.router.add_post("/api/plugin/polls", self.plugin_poll_create)
+        app.router.add_get("/api/plugin/polls/{poll_id}", self.plugin_poll_get)
+        app.router.add_post("/api/plugin/polls/{poll_id}/vote", self.plugin_poll_vote)
+        app.router.add_post("/api/plugin/polls/{poll_id}/stop", self.plugin_poll_stop)
+        app.router.add_post(
+            "/api/plugin/polls/{poll_id}/cancel", self.plugin_poll_cancel
+        )
+        self.runner = web.AppRunner(app, access_log=None)
+        await self.runner.setup()
+        self.site = web.TCPSite(self.runner, self.config.api_host, self.config.api_port)
+        await self.site.start()
+        log.info("Plugin API listening on %s:%s", self.config.api_host, self.config.api_port)
+
+    async def stop(self) -> None:
+        if self.runner:
+            await self.runner.cleanup()
+            self.runner = None
+
+    @web.middleware
+    async def _auth_middleware(self, request: web.Request, handler):
+        if not request.path.startswith("/api/plugin/"):
+            return await handler(request)
+        supplied = request.headers.get("X-API-Key", "")
+        if not supplied:
+            auth = request.headers.get("Authorization", "")
+            if auth.lower().startswith("bearer "):
+                supplied = auth[7:]
+        if not supplied or not hmac.compare_digest(supplied, self.config.api_key):
+            log.warning("Rejected plugin API request from %s to %s", request.remote, request.path)
+            return _error("Invalid API key.", 401)
+        return await handler(request)
+
+    async def health(self, _request: web.Request) -> web.Response:
+        bot = self.bot
+        return _json(
+            {
+                "ok": True,
+                "service": "rifted-ffa-bot",
+                "version": bot.version,
+                "uptime_seconds": int(time.time() - self.started_at),
+                "discord_ready": bot.is_ready(),
+                "latency_ms": round(bot.latency * 1000, 1) if bot.is_ready() else None,
+                "guild": bot.guilds[0].name if bot.guilds else None,
+            }
+        )
+
+    async def plugin_link(self, request: web.Request) -> web.Response:
+        data = await self._body(request)
+        if data is None:
+            return _error("Expected a JSON body.")
+
+        code = str(data.get("code", "")).strip()
+        name = str(data.get("name", "")).strip()
+        raw_uuid = str(data.get("uuid", "")).strip()
+        if not code or not name or not raw_uuid:
+            return _error("code, name and uuid are required.")
+        if not is_valid_username(name):
+            return _error("Invalid Minecraft username.")
+        try:
+            player_uuid = normalize_uuid(raw_uuid)
+        except ValueError:
+            return _error("Invalid Minecraft UUID.")
+
+        try:
+            linked = await self.bot.linking.confirm(code, player_uuid, name)
+        except LinkError as exc:
+            return _error(str(exc), 400)
+        except Exception:
+            log.exception("Link confirmation failed")
+            return _error("Internal error while linking. Ask staff to check the bot logs.", 500)
+
+        discord_id = int(linked["discord_id"])
+        try:
+            await asyncio.wait_for(self.bot.wait_until_ready(), timeout=5)
+        except asyncio.TimeoutError:
+            pass
+        member = await self._get_member(discord_id)
+        if member is not None:
+            self._spawn(self._apply_link_roles(member, linked))
+            message = (
+                f"Linked! Your Minecraft account **{linked['minecraft_name']}** is now connected "
+                "to Discord. You can close this window."
+            )
+        else:
+            message = (
+                f"Linked **{linked['minecraft_name']}** to Discord, but you are not in the "
+                "Discord server right now. Join the server to receive your roles."
+            )
+
+        log.info("Linked %s (%s) to Discord %s", name, player_uuid, discord_id)
+        return _json({"ok": True, "message": message, "minecraft_name": linked["minecraft_name"]})
+
+    async def plugin_link_status(self, request: web.Request) -> web.Response:
+        try:
+            player_uuid = normalize_uuid(request.match_info["uuid"])
+        except ValueError:
+            return _error("Invalid Minecraft UUID.")
+        linked = await self.bot.linking.get_link_by_uuid(player_uuid)
+        if not linked:
+            return _json({"ok": True, "linked": False})
+        return _json(
+            {
+                "ok": True,
+                "linked": True,
+                "minecraft_name": linked["minecraft_name"],
+                "linked_at": linked.get("created_at"),
+            }
+        )
+
+    async def plugin_open_report(self, request: web.Request) -> web.Response:
+        try:
+            player_uuid = normalize_uuid(request.match_info["uuid"])
+        except ValueError:
+            return _error("Invalid Minecraft UUID.")
+
+        linked = None
+        try:
+            linked = await self.bot.linking.get_link_by_uuid(player_uuid)
+        except Exception:
+            log.debug("Could not resolve reporter link", exc_info=True)
+
+        discord_id = None
+        if linked:
+            try:
+                discord_id = int(linked["discord_id"])
+            except (KeyError, TypeError, ValueError):
+                log.debug("Linked Discord id for %s is invalid", player_uuid)
+
+        try:
+            open_report = await self.bot.reports.get_open_for_reporter(
+                discord_id=discord_id,
+                uuid=player_uuid,
+            )
+        except Exception:
+            log.exception("Could not check open reports for %s", player_uuid)
+            return _error("Could not check open reports. Please try again later.", 500)
+        if not open_report:
+            return _json({"ok": True})
+
+        status_label = ui.report_status(open_report)[0]
+        return _json(
+            {
+                "ok": False,
+                "report_number": open_report.get("report_number"),
+                "message": (
+                    f"You already have an open report {ui.report_label(open_report)} "
+                    f"({status_label}). Wait for the staff team to resolve it first."
+                ),
+            }
+        )
+
+    async def plugin_report(self, request: web.Request) -> web.Response:
+        data = await self._body(request)
+        if data is None:
+            return _error("Expected a JSON body.")
+
+        reporter = data.get("reporter") or {}
+        if not isinstance(reporter, dict):
+            return _error("reporter must be an object.")
+        reporter_name = str(reporter.get("name", "")).strip()
+        reporter_uuid_raw = str(reporter.get("uuid", "")).strip()
+        target = str(data.get("target", "")).strip()
+        reason = str(data.get("reason", "")).strip()
+        server = str(data.get("server", "")).strip() or self.config.mc_address
+        has_clip = data.get("has_clip") is True
+        wants_voice = data.get("wants_voice") is True
+
+        if not reporter_name or not is_valid_username(reporter_name):
+            return _error("Invalid reporter name.")
+        if not target or len(target) > 32:
+            return _error("Invalid target name.")
+        if target.lower() == reporter_name.lower():
+            return _error("You cannot report yourself.")
+        if len(reason) < 3:
+            return _error("Reason is too short.")
+        try:
+            reporter_uuid = normalize_uuid(reporter_uuid_raw) if reporter_uuid_raw else None
+        except ValueError:
+            reporter_uuid = None
+
+        reporter_discord_id = None
+        if reporter_uuid:
+            try:
+                linked = await self.bot.linking.get_link_by_uuid(reporter_uuid)
+                if linked:
+                    reporter_discord_id = int(linked["discord_id"])
+            except Exception:
+                log.debug("Could not resolve reporter link", exc_info=True)
+
+        try:
+            report = await self.bot.reports.create(
+                target_name=target,
+                reason=reason,
+                reporter_mc_name=reporter_name,
+                reporter_mc_uuid=reporter_uuid,
+                reporter_discord_id=reporter_discord_id,
+                server=server,
+                source="minecraft",
+                has_clip=has_clip,
+                wants_voice=wants_voice,
+            )
+        except ReportError as exc:
+            return _error(str(exc), 429 if exc.retry_after else 400)
+        except Exception:
+            log.exception("Could not create report from plugin")
+            return _error("The report could not be saved. Please try again later.", 500)
+
+        label = ui.report_label(report)
+        return _json(
+            {
+                "ok": True,
+                "id": label,
+                "uuid": report["id"],
+                "message": f"Report {label} sent to the staff team. Thank you!",
+            }
+        )
+
+    async def plugin_staffchat(self, request: web.Request) -> web.Response:
+        data = await self._body(request)
+        if data is None:
+            return _error("Expected a JSON body.")
+
+        name = str(data.get("name", "")).strip()
+        raw_uuid = str(data.get("uuid", "")).strip()
+        message = str(data.get("message", "")).strip()
+        server = str(data.get("server", "")).strip() or self.config.mc_address
+
+        if not is_valid_username(name):
+            return _error("Invalid player name.")
+        if not message:
+            return _error("Message is empty.")
+        if len(message) > 1500:
+            return _error("Message is too long (max 1500 characters).")
+        player_uuid = None
+        if raw_uuid:
+            try:
+                player_uuid = normalize_uuid(raw_uuid)
+            except ValueError:
+                return _error("Invalid Minecraft UUID.")
+
+        try:
+            posted = await self.bot.staffchat.send_from_game(
+                name=name,
+                uuid=player_uuid,
+                message=message,
+                server=server,
+            )
+        except Exception:
+            log.exception("Could not post a staff chat message")
+            return _error("The staff chat message could not be posted.", 500)
+        return _json({"ok": True, "posted": posted})
+
+    async def plugin_giveaway(self, request: web.Request) -> web.Response:
+        data = await self._body(request)
+        if data is None:
+            return _error("Expected a JSON body.")
+
+        prize = str(data.get("prize", "")).strip()
+        host = str(data.get("host", "")).strip()
+        winner = str(data.get("winner", "")).strip()
+        raw_finalists = data.get("finalists") or []
+        if not prize or len(prize) > 200:
+            return _error("Invalid prize.")
+        if not host or len(host) > 32:
+            return _error("Invalid host name.")
+        if not winner or len(winner) > 32:
+            return _error("Invalid winner name.")
+        if not isinstance(raw_finalists, list):
+            return _error("finalists must be a list of names.")
+        finalists = [str(name).strip()[:32] for name in raw_finalists if str(name).strip()]
+        if len(finalists) > 20:
+            return _error("Too many finalists.")
+
+        try:
+            posted = await self.bot.events.post_giveaway(
+                prize=prize,
+                host=host,
+                finalists=finalists,
+                winner=winner,
+            )
+        except Exception:
+            log.exception("Could not post a giveaway result")
+            return _error("The giveaway result could not be posted.", 500)
+        return _json({"ok": True, "posted": posted})
+
+    async def _voter_key(
+        self, player_uuid: str | None, discord_id: int | str | None = None
+    ) -> str | None:
+        if discord_id:
+            return f"discord:{discord_id}"
+        if not player_uuid:
+            return None
+        try:
+            linked = await self.bot.linking.get_link_by_uuid(player_uuid)
+        except Exception:
+            linked = None
+        if linked:
+            return f"discord:{linked['discord_id']}"
+        return f"mc:{player_uuid}"
+
+    async def plugin_poll_active(self, request: web.Request) -> web.Response:
+        voter_key = None
+        raw_uuid = request.query.get("uuid")
+        if raw_uuid:
+            try:
+                player_uuid = normalize_uuid(raw_uuid)
+            except ValueError:
+                return _error("Invalid Minecraft UUID.")
+            voter_key = await self._voter_key(player_uuid)
+
+        try:
+            poll = await self.bot.polls.get_active()
+            if not poll:
+                return _json({"ok": True, "active": False})
+            state = await self.bot.polls.state(poll, voter_key=voter_key)
+        except Exception:
+            log.exception("Could not read the active poll")
+            return _error("Could not read the active poll.", 500)
+        return _json({"ok": True, "active": True, "poll": state})
+
+    async def plugin_poll_get(self, request: web.Request) -> web.Response:
+        poll_id = str(request.match_info["poll_id"]).strip()
+        try:
+            poll = await self.bot.polls.get(poll_id)
+            if not poll:
+                return _error("Poll not found.", 404)
+            if poll.get("active") and poll.get("status") == "active":
+                state = await self.bot.polls.state(poll)
+                if state["seconds_left"] <= 0:
+                    finished = await self.bot.polls.finish(poll_id, status="ended")
+                    if finished:
+                        poll = finished
+            state = await self.bot.polls.state(poll)
+        except Exception:
+            log.exception("Could not read poll %s", poll_id)
+            return _error("Could not read the poll.", 500)
+        return _json({"ok": True, "poll": state})
+
+    async def plugin_poll_create(self, request: web.Request) -> web.Response:
+        data = await self._body(request)
+        if data is None:
+            return _error("Expected a JSON body.")
+
+        question = str(data.get("question", "")).strip()
+        creator = data.get("creator") or {}
+        if not isinstance(creator, dict):
+            return _error("creator must be an object.")
+        creator_name = str(creator.get("name", "")).strip()
+        creator_uuid_raw = str(creator.get("uuid", "")).strip()
+        if not is_valid_username(creator_name):
+            return _error("Invalid creator name.")
+        creator_uuid = None
+        if creator_uuid_raw:
+            try:
+                creator_uuid = normalize_uuid(creator_uuid_raw)
+            except ValueError:
+                return _error("Invalid creator UUID.")
+
+        raw_duration = data.get("duration", self.config.poll_default_seconds)
+        try:
+            if isinstance(raw_duration, str):
+                duration = parse_duration(
+                    raw_duration,
+                    default=self.config.poll_default_seconds,
+                    maximum=self.config.poll_max_seconds,
+                )
+            else:
+                duration = int(raw_duration)
+        except (TypeError, ValueError) as exc:
+            return _error(str(exc))
+        except PollError as exc:
+            return _error(str(exc))
+        if duration < 5 or duration > self.config.poll_max_seconds:
+            return _error("Invalid poll duration.")
+
+        try:
+            poll = await self.bot.polls.create(
+                question=question,
+                duration_seconds=duration,
+                created_by=creator_name,
+                created_by_uuid=creator_uuid,
+                source="minecraft",
+                live_results=bool(data.get("live_results", True)),
+            )
+            state = await self.bot.polls.state(poll)
+        except PollError as exc:
+            return _error(str(exc), 409)
+        except Exception:
+            log.exception("Could not create a poll from the plugin")
+            return _error("The poll could not be started.", 500)
+        return _json(
+            {
+                "ok": True,
+                "poll": state,
+                "id": str(state.get("id", "")),
+                "message": f"Poll #{state.get('number')} started.",
+            }
+        )
+
+    async def plugin_poll_vote(self, request: web.Request) -> web.Response:
+        data = await self._body(request)
+        if data is None:
+            return _error("Expected a JSON body.")
+
+        poll_id = str(request.match_info["poll_id"]).strip()
+        voter = data.get("voter") or {}
+        if not isinstance(voter, dict):
+            return _error("voter must be an object.")
+        voter_name = str(voter.get("name", "")).strip()
+        voter_uuid_raw = str(voter.get("uuid", "")).strip()
+        vote = data.get("vote")
+        if not is_valid_username(voter_name):
+            return _error("Invalid voter name.")
+        if not isinstance(vote, bool):
+            return _error("vote must be true or false.")
+        voter_uuid = None
+        if voter_uuid_raw:
+            try:
+                voter_uuid = normalize_uuid(voter_uuid_raw)
+            except ValueError:
+                return _error("Invalid voter UUID.")
+        voter_key = await self._voter_key(voter_uuid)
+        if not voter_key:
+            return _error("voter uuid is required.")
+
+        try:
+            state = await self.bot.polls.vote(
+                poll_id,
+                voter_key=voter_key,
+                voter_name=voter_name,
+                source="minecraft",
+                vote=vote,
+            )
+        except PollError as exc:
+            return _error(str(exc), 409)
+        except Exception:
+            log.exception("Could not store a Minecraft poll vote")
+            return _error("The vote could not be saved.", 500)
+        return _json({"ok": True, "poll": state, "my_vote": state.get("my_vote")})
+
+    async def plugin_poll_stop(self, request: web.Request) -> web.Response:
+        return await self._finish_poll(request, status="ended")
+
+    async def plugin_poll_cancel(self, request: web.Request) -> web.Response:
+        return await self._finish_poll(request, status="cancelled")
+
+    async def _finish_poll(self, request: web.Request, *, status: str) -> web.Response:
+        poll_id = str(request.match_info["poll_id"]).strip()
+        try:
+            poll = await self.bot.polls.finish(poll_id, status=status)
+            if not poll:
+                return _error("No running poll with that id.", 404)
+            state = await self.bot.polls.state(poll)
+        except Exception:
+            log.exception("Could not finish poll %s", poll_id)
+            return _error("The poll could not be finished.", 500)
+        return _json({"ok": True, "poll": state})
+
+    async def plugin_poll_history(self, request: web.Request) -> web.Response:
+        raw_limit = request.query.get("limit", str(self.config.poll_history_size))
+        try:
+            limit = int(raw_limit)
+        except ValueError:
+            limit = self.config.poll_history_size
+        try:
+            polls = await self.bot.polls.history(limit)
+            states = [await self.bot.polls.state(poll) for poll in polls]
+        except Exception:
+            log.exception("Could not read poll history")
+            return _error("Could not read the poll history.", 500)
+        return _json({"ok": True, "polls": states})
+
+    async def _apply_link_roles(self, member: discord.Member, linked: dict[str, Any]) -> None:
+        if self.config.linked_role_id:
+            role = member.guild.get_role(self.config.linked_role_id)
+            if role and role not in member.roles:
+                try:
+                    await member.add_roles(role, reason="Minecraft account linked")
+                except discord.HTTPException:
+                    log.exception("Could not give linked role to %s", member.id)
+        try:
+            await self.bot.luckperms.reconcile(member, linked)
+        except Exception:
+            log.exception("Could not sync LuckPerms groups for %s", member.id)
+
+    async def _get_member(self, discord_id: int) -> discord.Member | None:
+        guild = self.bot.guild
+        if guild is None:
+            return None
+        member = guild.get_member(discord_id)
+        if member is not None:
+            return member
+        try:
+            return await guild.fetch_member(discord_id)
+        except discord.HTTPException:
+            return None
+
+    @staticmethod
+    async def _body(request: web.Request) -> dict[str, Any] | None:
+        try:
+            data = await request.json()
+        except Exception:
+            return None
+        return data if isinstance(data, dict) else None

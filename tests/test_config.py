@@ -1,0 +1,51 @@
+from __future__ import annotations
+
+import pytest
+
+from rifted.config import Config, ConfigError
+
+
+@pytest.fixture
+def env(monkeypatch):
+    values = {
+        "DISCORD_TOKEN": "token",
+        "SUPABASE_URL": "https://example.supabase.co/",
+        "SUPABASE_SERVICE_KEY": "service-key",
+        "API_KEY": "a-very-long-secret",
+        "MC_HOST": "play.rifted.test",
+        "MC_PORT": "25565",
+        "MOD_ROLE_IDS": "111111111111111111, 222222222222222222",
+        "MOD_GROUP": "mod",
+        "ROLE_MAPPINGS": "333333333333333333:vip,444444444444444444:mvp",
+        "STAFF_ROLE_ID": "555555555555555555",
+    }
+    for key, value in values.items():
+        monkeypatch.setenv(key, value)
+    for key in ("DISCORD_GUILD_ID", "RCON_PASSWORD", "REPORTS_CHANNEL_ID"):
+        monkeypatch.delenv(key, raising=False)
+    return monkeypatch
+
+
+def test_config_parses_role_mappings(env):
+    config = Config.load()
+    mapping = {(m.role_id, m.group) for m in config.role_mappings}
+    assert (111111111111111111, "mod") in mapping
+    assert (222222222222222222, "mod") in mapping
+    assert (333333333333333333, "vip") in mapping
+    assert (444444444444444444, "mvp") in mapping
+    assert config.supabase_url == "https://example.supabase.co"
+    assert config.mc_address == "play.rifted.test"
+    assert config.staff_role_id == 555555555555555555
+
+
+def test_config_rejects_example_api_key(env):
+    env.setenv("API_KEY", "change-me")
+    with pytest.raises(ConfigError):
+        Config.load()
+
+
+def test_config_warns_when_optional_features_are_not_configured(env):
+    config = Config.load()
+    warnings = config.validate_for_features()
+    assert any("REPORTS_CHANNEL_ID" in warning for warning in warnings)
+    assert any("RCON" in warning for warning in warnings)

@@ -1,0 +1,160 @@
+# RIFTED FFA Bot
+
+Discord bot for the **RIFTED FFA** Minecraft server. It replaces the account linker, ticket bot, report system, status bot, staff chat relay, polls and giveaway announcements in one Python project.
+
+> This repository contains **only the Discord bot**. The Paper plugin is a separate project and is not included here.
+
+## Features
+
+- 🔗 **Account linking** – Minecraft account verification with a short in-game code
+- 🛡️ **LuckPerms role sync** – Discord roles are applied to LuckPerms groups over RCON
+- 🚨 **Reports** – guided report flow, statuses, archive and a private staff/reporter channel
+- 🎫 **Tickets** – panel, private channels, claim, add member and HTML transcript
+- 📡 **Server stats** – `/status`, live player-count voice channels, presence, MOTD and ping
+- 🛡️ **Staff chat bridge** – Discord staff channel ↔ in-game staff chat
+- 📊 **Polls** – create polls on Discord or from the game, vote with buttons, live results and history
+- 🎉 **Giveaway results** – the plugin sends finalists and the winner to Discord
+- 🔌 **Plugin API** – authenticated HTTP bridge for the Paper plugin
+
+## Requirements
+
+- Python **3.11+** (tested on Python 3.14)
+- Discord application with a bot token
+- Supabase project
+- RCON enabled if you want LuckPerms sync and the in-game staff chat relay
+
+## Setup
+
+```bash
+git clone https://github.com/kransagen/rifted-ffa.git
+cd rifted-ffa
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+cp .env.example .env
+```
+
+Fill in `.env`, then start the bot:
+
+```bash
+.venv/bin/python run.py
+```
+
+On the first start the slash commands are registered. With `DISCORD_GUILD_ID` set they appear instantly; otherwise Discord may take a while to propagate global commands.
+
+### Required Discord intents
+
+In the Discord Developer Portal enable:
+
+- ✅ **Server Members Intent**
+- ✅ **Message Content Intent** (ticket transcripts and staff chat)
+
+### Bot permissions
+
+The bot needs at least:
+
+`Manage Channels`, `Manage Roles`, `View Channels`, `Send Messages`, `Embed Links`, `Attach Files`, `Read Message History`, `Add Reactions`, `Manage Messages`
+
+The bot role must be above `LINKED_ROLE_ID` in the role hierarchy.
+
+### Environment
+
+The full list is in [`.env.example`](.env.example). The most important values:
+
+```dotenv
+DISCORD_TOKEN=...
+DISCORD_CLIENT_ID=...
+DISCORD_GUILD_ID=...
+
+SUPABASE_URL=https://xxxx.supabase.co
+SUPABASE_SERVICE_KEY=...
+
+RCON_ENABLED=true
+RCON_HOST=127.0.0.1
+RCON_PORT=25575
+RCON_PASSWORD=...
+
+STAFF_ROLE_ID=...
+LINKED_ROLE_ID=...
+REPORTS_CHANNEL_ID=...
+TICKET_CATEGORY_ID=...
+TICKET_TRANSCRIPTS_CHANNEL_ID=...
+STAFF_CHAT_CHANNEL_ID=...
+POLLS_CHANNEL_ID=...
+GIVEAWAY_CHANNEL_ID=...
+
+API_HOST=0.0.0.0
+API_PORT=8080
+API_KEY=a-long-random-secret
+```
+
+`SUPABASE_SERVICE_KEY` is server-side only. Never put it in a client, plugin or public repository.
+
+> The database schema is not part of this bot-only repository. The bot expects the RIFTED FFA Supabase tables (`discord_links`, `link_codes`, `reports`, `tickets`, `polls`, `poll_votes`, `role_sync_log`).
+
+## Commands
+
+| Command | Who | Description |
+|---|---|---|
+| `/link` | everyone | Start Minecraft account linking |
+| `/unlink` | everyone | Remove the link |
+| `/account [user]` | everyone / staff | Show link information |
+| `/status` | everyone | Minecraft server status |
+| `/report [player]` | everyone | Create a report |
+| `/reports panel` | staff | Post the report panel |
+| `/reports list` | staff | Open reports |
+| `/reports archive` | staff | Archived reports |
+| `/reports view <number\|ID>` | staff | Report detail |
+| `/reports status <number\|ID> <status>` | staff | Change report status |
+| `/reports close <number\|ID> <result>` | staff | Resolve a report |
+| `/reports chat <number\|ID>` | staff | Open a private chat with the reporter |
+| `/reports endchat <number\|ID>` | staff | Close the private chat |
+| `/reports stats` | staff | Report statistics |
+| `/ticket panel` | staff | Post the ticket panel |
+| `/ticket close` | staff / owner | Close a ticket |
+| `/ticket add` | staff | Add a member to a ticket |
+| `/ticket info` | ticket members | Ticket information |
+| `/poll create <question> [duration] [live]` | staff | Create a yes/no poll |
+| `/poll status` | everyone | Show the running poll |
+| `/poll stop` | staff | End the poll and post results |
+| `/poll cancel` | staff | Cancel the poll |
+| `/poll history` | staff | Last polls |
+| `/rolesync member` | staff | Re-sync one member |
+| `/rolesync all` | staff | Re-sync all linked members |
+| `/linkinfo` | staff | Link diagnostics |
+| `/rifted` | staff | Bot diagnostics |
+
+## Plugin API
+
+The bot exposes an authenticated HTTP API on `API_PORT`. Every `/api/plugin/*` request must include the `X-API-Key` header.
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/health` | Health check without auth |
+| `POST` | `/api/plugin/link` | Confirm account linking |
+| `GET` | `/api/plugin/link/{uuid}` | Check whether a UUID is linked |
+| `GET` | `/api/plugin/reports/open/{uuid}` | Check for an open report |
+| `POST` | `/api/plugin/reports` | Create a report from the game |
+| `POST` | `/api/plugin/staffchat` | Send a staff chat message to Discord |
+| `POST` | `/api/plugin/giveaway` | Post a giveaway result |
+| `GET` | `/api/plugin/polls/active` | Read the active poll |
+| `GET` | `/api/plugin/polls/{id}` | Read a poll |
+| `GET` | `/api/plugin/polls/history` | Read poll history |
+| `POST` | `/api/plugin/polls` | Create a poll |
+| `POST` | `/api/plugin/polls/{id}/vote` | Cast or change a vote |
+| `POST` | `/api/plugin/polls/{id}/stop` | End a poll |
+| `POST` | `/api/plugin/polls/{id}/cancel` | Cancel a poll |
+
+## Development
+
+```bash
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/pytest -q
+.venv/bin/ruff check --select F,E9 rifted tests run.py
+```
+
+## Security
+
+- `SUPABASE_SERVICE_KEY` belongs only in the bot environment.
+- `API_KEY` must be a long random value (`openssl rand -hex 32`).
+- Binding the API to `0.0.0.0` exposes the port; use a firewall or reverse proxy with TLS outside a trusted network.
+- Supabase RLS is enabled and has no public policies.
