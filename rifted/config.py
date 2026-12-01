@@ -229,7 +229,7 @@ class Config:
             mc_host=mc_host,
             mc_port=_int("MC_PORT", 25565) or 25565,
             mc_online_mode=_bool("MC_ONLINE_MODE", True),
-            discord_invite=_str("DISCORD_INVITE"),
+            discord_invite=_str("DISCORD_INVITE", "https://discord.gg/6Bfuw66JGF"),
             supabase_url=supabase_url,
             supabase_key=supabase_key,
             supabase_db_url=supabase_db_url,
