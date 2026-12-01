@@ -67,7 +67,7 @@ If `server.properties` contains `online-mode=false`, set:
 MC_ONLINE_MODE=false
 ```
 
-The bot then skips the Mojang lookup and derives the same offline UUID as the server (`OfflinePlayer:<name>`). Linking works for players without a premium account. Existing links from an online-mode setup must be re-created after switching, because the UUID changes. If you run a proxy with UUID forwarding, keep `MC_ONLINE_MODE=true`.
+The bot then skips the Mojang lookup and derives the same offline UUID as the server (`OfflinePlayer:<name>`). Linking works for players without a premium account. Existing links from an online-mode setup must be re-created after switching, because the UUID changes. If you run a proxy with UUID forwarding, keep `MC_ONLINE_MODE=true`. When Geyser/Floodgate, AuthMe or a proxy rewrites UUIDs, the bot trusts the UUID reported by the server once the in-game name matches.
 
 ### Required Discord intents
 

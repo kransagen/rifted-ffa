@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import secrets
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -22,6 +23,14 @@ class LinkError(RuntimeError):
 
 def generate_code(length: int = 6) -> str:
     return "".join(secrets.choice(CODE_ALPHABET) for _ in range(length))
+
+
+def _uuid_version(value: str) -> int | None:
+    """Return the RFC 4122 version of a UUID string, or None if it is invalid."""
+    try:
+        return uuid.UUID(str(value)).version
+    except (AttributeError, TypeError, ValueError):
+        return None
 
 
 @dataclass
@@ -125,23 +134,60 @@ class LinkingService:
 
         if self.config.mc_online_mode:
             if row["minecraft_uuid"] != minecraft_uuid:
+                stored_name = str(row.get("minecraft_name") or "?")
+                log.warning(
+                    "Link code %s UUID mismatch in online mode: stored=%s (%s), "
+                    "server sent=%s (%s)",
+                    code,
+                    row.get("minecraft_uuid"),
+                    stored_name,
+                    minecraft_uuid,
+                    minecraft_name,
+                )
+                if _uuid_version(minecraft_uuid) == 3:
+                    raise LinkError(
+                        "The Minecraft server is sending offline-mode UUIDs. Set "
+                        "`MC_ONLINE_MODE=false` in the bot `.env`, restart the bot and "
+                        "run `/link` again."
+                    )
+                if stored_name.casefold() == minecraft_name.casefold():
+                    raise LinkError(
+                        f"The server reported a different UUID for **{minecraft_name}**. "
+                        "If the server runs with `online-mode=false` or behind a proxy, "
+                        "set `MC_ONLINE_MODE=false` in the bot `.env`, restart the bot "
+                        "and run `/link` again."
+                    )
                 raise LinkError(
-                    "This code was generated for a different Minecraft account. "
-                    "Run `/link` in Discord with the correct username."
+                    f"This code was generated for **{stored_name}**, but the server "
+                    f"reports **{minecraft_name}**. Run `/link` in Discord with the "
+                    "exact in-game username."
                 )
         else:
-            if str(row.get("minecraft_name", "")).casefold() != minecraft_name.casefold():
+            stored_name = str(row.get("minecraft_name") or "?")
+            if stored_name.casefold() != minecraft_name.casefold():
+                log.warning(
+                    "Link code %s name mismatch in offline mode: stored=%r, server sent=%r",
+                    code,
+                    stored_name,
+                    minecraft_name,
+                )
                 raise LinkError(
-                    "This code was generated for a different Minecraft account. "
-                    "Run `/link` in Discord with the correct username."
+                    f"This code was generated for **{stored_name}**, but the server "
+                    f"reports **{minecraft_name}**. Run `/link` in Discord with the "
+                    "exact in-game username."
                 )
             expected_uuid = offline_uuid(minecraft_name)
             if expected_uuid != minecraft_uuid:
-                raise LinkError(
-                    "The server sent an unexpected offline UUID for this username. "
-                    "Make sure the bot and the Minecraft server use the same online-mode setting."
+                # Proxies, Floodgate (Bedrock) and AuthMe can rewrite UUIDs. Once the
+                # in-game name matches the code, the server is the authority on the
+                # UUID, so trust it instead of blocking the link.
+                log.warning(
+                    "Offline UUID for %s is %s, but the server sent %s - trusting the "
+                    "server (proxy, Floodgate or AuthMe?)",
+                    minecraft_name,
+                    expected_uuid,
+                    minecraft_uuid,
                 )
-            minecraft_uuid = expected_uuid
 
         discord_id = row["discord_id"]
         existing = await self.get_link(int(discord_id))

@@ -106,6 +106,12 @@ class RiftedBot(commands.Bot):
             session=self.session,
             online_mode=self.config.mc_online_mode,
         )
+        log.info(
+            "Minecraft linking mode: %s",
+            "online (Mojang UUIDs)"
+            if self.config.mc_online_mode
+            else "offline (local UUIDs)",
+        )
         self.rcon = RconClient(
             self.config.rcon_host, self.config.rcon_port, self.config.rcon_password
         )
