@@ -65,8 +65,13 @@ class TicketService:
     ) -> tuple[dict[str, Any], discord.TextChannel]:
         if category not in ui.TICKET_CATEGORIES:
             raise TicketError("Unknown ticket category.")
-        if not self.config.ticket_category_id:
-            raise TicketError("The ticket system is not configured yet (TICKET_CATEGORY_ID is missing).")
+        category_id = self.config.ticket_category_for(category)
+        if not category_id:
+            label = ui.TICKET_CATEGORIES[category][0]
+            raise TicketError(
+                f"The ticket system is not configured for **{label}** yet "
+                "(TICKET_CATEGORY_ID or TICKET_CATEGORY_IDS is missing)."
+            )
 
         subject = (subject or "").strip()[:100]
         description = (description or "").strip()[:1500]
@@ -110,10 +115,14 @@ class TicketService:
             raise TicketError("Could not create the ticket. Please try again.")
         ticket = inserted[0]
 
-        category_obj = guild.get_channel(self.config.ticket_category_id)
+        category_obj = guild.get_channel(category_id)
         if not isinstance(category_obj, discord.CategoryChannel):
             await self.db.delete("tickets", {"id": f"eq.{ticket['id']}"})
-            raise TicketError("TICKET_CATEGORY_ID does not point to a Discord category.")
+            label = ui.TICKET_CATEGORIES[category][0]
+            raise TicketError(
+                f"The Discord category configured for **{label}** does not exist "
+                "or is not a category. Check TICKET_CATEGORY_IDS."
+            )
 
         overwrites: dict[discord.abc.Snowflake, discord.PermissionOverwrite] = {
             guild.default_role: discord.PermissionOverwrite(view_channel=False),

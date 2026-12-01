@@ -23,7 +23,13 @@ def env(monkeypatch):
     }
     for key, value in values.items():
         monkeypatch.setenv(key, value)
-    for key in ("DISCORD_GUILD_ID", "RCON_PASSWORD", "REPORTS_CHANNEL_ID"):
+    for key in (
+        "DISCORD_GUILD_ID",
+        "RCON_PASSWORD",
+        "REPORTS_CHANNEL_ID",
+        "TICKET_CATEGORY_ID",
+        "TICKET_CATEGORY_IDS",
+    ):
         monkeypatch.delenv(key, raising=False)
     return monkeypatch
 
@@ -71,3 +77,27 @@ def test_config_warns_when_database_url_is_missing(env):
 def test_config_online_mode_defaults_to_true(env):
     env.delenv("MC_ONLINE_MODE", raising=False)
     assert Config.load().mc_online_mode is True
+
+
+def test_config_parses_per_category_ticket_ids(env):
+    env.setenv("TICKET_CATEGORY_IDS", "general:111, player:222, staff_application:333")
+    config = Config.load()
+    assert config.ticket_category_ids == {
+        "general": 111,
+        "player": 222,
+        "staff_application": 333,
+    }
+    assert config.ticket_category_for("general") == 111
+    assert config.ticket_category_for("vip") is None
+
+
+def test_config_ticket_category_falls_back_to_shared_id(env):
+    env.setenv("TICKET_CATEGORY_ID", "999")
+    config = Config.load()
+    assert config.ticket_category_for("vip") == 999
+
+
+def test_config_rejects_invalid_ticket_category_ids(env):
+    env.setenv("TICKET_CATEGORY_IDS", "general=111")
+    with pytest.raises(ConfigError):
+        Config.load()

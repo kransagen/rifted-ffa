@@ -48,6 +48,31 @@ def _ids(name: str) -> list[int]:
     return result
 
 
+def _category_ids(name: str) -> dict[str, int]:
+    """Parse CATEGORY:CHANNEL_ID pairs such as general:123,player:456."""
+    raw = os.getenv(name, "")
+    result: dict[str, int] = {}
+    for chunk in raw.replace(";", ",").split(","):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        if ":" not in chunk:
+            raise ConfigError(
+                f"{name} must look like general:123456789012345678,player:123456789012345678"
+            )
+        key, value = chunk.split(":", 1)
+        key = key.strip().lower()
+        if not key:
+            raise ConfigError(f"{name} contains an empty category name in: {chunk!r}")
+        try:
+            result[key] = int(value.strip())
+        except ValueError as exc:
+            raise ConfigError(
+                f"{name} contains a non-numeric id for {key!r}: {value!r}"
+            ) from exc
+    return result
+
+
 def _bool(name: str, default: bool = False) -> bool:
     raw = os.getenv(name)
     if raw is None:
@@ -103,6 +128,7 @@ class Config:
 
     reports_channel_id: int | None = None
     ticket_category_id: int | None = None
+    ticket_category_ids: dict[str, int] = field(default_factory=dict)
     ticket_transcripts_channel_id: int | None = None
     stats_players_channel_id: int | None = None
     stats_status_channel_id: int | None = None
@@ -136,6 +162,10 @@ class Config:
         if self.mc_port and self.mc_port != 25565:
             return f"{self.mc_host}:{self.mc_port}"
         return self.mc_host
+
+    def ticket_category_for(self, category: str) -> int | None:
+        """Return the Discord category id for a ticket type, with a shared fallback."""
+        return self.ticket_category_ids.get(category) or self.ticket_category_id
 
     @classmethod
     def load(cls) -> "Config":
@@ -188,6 +218,7 @@ class Config:
                 seen.add(role_id)
 
         data_dir = Path(_str("DATA_DIR", str(PROJECT_ROOT / "data"))).expanduser()
+        ticket_category_ids = _category_ids("TICKET_CATEGORY_IDS")
 
         return cls(
             token=token,
@@ -214,6 +245,7 @@ class Config:
             role_mappings=mappings,
             reports_channel_id=_int("REPORTS_CHANNEL_ID"),
             ticket_category_id=_int("TICKET_CATEGORY_ID"),
+            ticket_category_ids=ticket_category_ids,
             ticket_transcripts_channel_id=_int("TICKET_TRANSCRIPTS_CHANNEL_ID"),
             stats_players_channel_id=_int("STATS_PLAYERS_CHANNEL_ID"),
             stats_status_channel_id=_int("STATS_STATUS_CHANNEL_ID"),
@@ -265,8 +297,10 @@ class Config:
             warnings.append("STAFF_ROLE_ID is not set - staff-only commands fall back to Discord permissions.")
         if self.reports_channel_id is None:
             warnings.append("REPORTS_CHANNEL_ID is not set - reports will not be posted to Discord.")
-        if self.ticket_category_id is None:
-            warnings.append("TICKET_CATEGORY_ID is not set - the ticket system is disabled.")
+        if self.ticket_category_id is None and not self.ticket_category_ids:
+            warnings.append(
+                "TICKET_CATEGORY_ID / TICKET_CATEGORY_IDS is not set - the ticket system is disabled."
+            )
         if self.ticket_transcripts_channel_id is None:
             warnings.append("TICKET_TRANSCRIPTS_CHANNEL_ID is not set - transcripts will only be saved locally.")
         if self.linked_role_id is None:

@@ -32,13 +32,22 @@ TICKET_PANEL_KEYS = (
 )
 
 STAFF_APPLICATION_QUESTIONS = (
-    "What is your Minecraft username and Discord tag?",
-    "How old are you and what time zone are you in?",
-    "How active are you on RIFTED FFA (days and hours per week)?",
-    "Do you have previous staff or moderation experience? Describe it.",
-    "Why do you want to join the RIFTED FFA staff team?",
-    "How would you handle a player who keeps breaking the rules after a warning?",
-    "Is there anything else we should know about you?",
+    "What is your Minecraft username?",
+    "How old are you?",
+    "What is your Discord username?",
+    "How active are you on Discord and on CatFFA?",
+    "How many hours per week can you realistically be active?",
+    "Why do you want to become a staff member on CatFFA?",
+    "Why should we choose you over other applicants?",
+    "Do you have any previous staff experience? If yes, please describe your previous roles.",
+    "How would you handle an argument between two members?",
+    "What would you do if a player was repeatedly breaking the rules?",
+    "How would you handle a situation where your friend breaks the rules?",
+    "What would you do if another staff member was abusing their permissions?",
+    "How would you respond to a member who is being disrespectful towards you?",
+    "How would you deal with private or confidential staff information?",
+    "What do you think makes someone a good staff member?",
+    "Is there anything else you would like us to know about you?",
 )
 
 # Per-category message posted right after a ticket channel is created.
@@ -79,21 +88,24 @@ TICKET_CATEGORY_MESSAGES: dict[str, str] = {
         "• links to your Discord/website and current member counts.\n\n"
         "We review every partnership request individually."
     ),
-    "staff_application": (
-        "Thanks for applying to the RIFTED FFA staff team! Please answer the questions "
-        "below in **one message** so we can review your application. Take your time and "
-        "be honest — copy-paste the questions and write your answers under each one."
-    ),
 }
 
 
 def ticket_category_message(category: str) -> str:
     if category == "staff_application":
         questions = "\n".join(
-            f"**{index}.** {question}"
+            f"**`{index}.` {question}**"
             for index, question in enumerate(STAFF_APPLICATION_QUESTIONS, 1)
         )
-        return f"{TICKET_CATEGORY_MESSAGES[category]}\n\n{questions}"
+        return (
+            "## 🎫 Staff Application\n"
+            f"{questions}\n\n"
+            "**Please answer all questions** __honestly and with as much detail as possible.__\n"
+            "**Applications are reviewed based on __maturity, activity, communication, "
+            "judgement, and overall suitability__ for the staff team.**\n"
+            "**__Lying or providing false information may result in your application "
+            "being denied.__**"
+        )
     return TICKET_CATEGORY_MESSAGES.get(
         category,
         TICKET_CATEGORY_MESSAGES["other"],
