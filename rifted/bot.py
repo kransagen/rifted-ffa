@@ -19,6 +19,7 @@ from .services.events import EventService
 from .services.linking import LinkingService
 from .services.luckperms import LuckPermsService
 from .services.polls import PollService
+from .services.punishments import PunishmentService
 from .services.reports import ReportService
 from .services.staffchat import StaffChatService
 from .services.tickets import TicketService
@@ -33,6 +34,7 @@ COGS = (
     "rifted.cogs.polls",
     "rifted.cogs.stats",
     "rifted.cogs.admin",
+    "rifted.cogs.punishments",
 )
 
 
@@ -66,6 +68,7 @@ class RiftedBot(commands.Bot):
         self.reports: ReportService
         self.tickets: TicketService
         self.polls: PollService
+        self.punishments: PunishmentService
         self.staffchat: StaffChatService
         self.events: EventService
         self.api: ApiServer
@@ -120,6 +123,7 @@ class RiftedBot(commands.Bot):
         self.reports = ReportService(self.config, self.db, self)
         self.tickets = TicketService(self.config, self.db, self)
         self.polls = PollService(self.config, self.db, self)
+        self.punishments = PunishmentService(self.config, self.db, self, self.rcon)
         self.staffchat = StaffChatService(self.config, self)
         self.events = EventService(self.config, self)
         self.api = ApiServer(self)
@@ -159,6 +163,11 @@ class RiftedBot(commands.Bot):
             await self.api.start()
         except Exception:
             log.exception("Could not start the plugin API server")
+
+        try:
+            await self.punishments.start()
+        except Exception:
+            log.exception("Could not start the punishment expiry task")
 
         for warning in self.config.validate_for_features():
             log.warning("CONFIG: %s", warning)
@@ -204,6 +213,11 @@ class RiftedBot(commands.Bot):
             log.debug("Could not send command error to user", exc_info=True)
 
     async def close(self) -> None:
+        try:
+            if hasattr(self, "punishments"):
+                await self.punishments.stop()
+        except Exception:
+            log.exception("Error while stopping the punishment service")
         try:
             if hasattr(self, "api"):
                 await self.api.stop()

@@ -1,0 +1,147 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+
+from rifted.services.punishments import (
+    PunishmentError,
+    PunishmentService,
+    format_duration,
+    parse_duration,
+)
+
+
+def make_service() -> PunishmentService:
+    config = SimpleNamespace(
+        rcon_enabled=False,
+        rcon_password="",
+        ban_role_id=None,
+        mute_role_id=None,
+        default_ban_seconds=0,
+        default_mute_seconds=3600,
+        punishment_check_seconds=60,
+        bot_name="RIFTED FFA",
+    )
+    db = AsyncMock()
+    bot = SimpleNamespace()
+    bot.linking = SimpleNamespace(
+        get_link=AsyncMock(return_value=None),
+        get_link_by_name=AsyncMock(return_value=None),
+    )
+    bot.guild = None
+    bot.get_user = lambda _id: None
+    bot.fetch_user = AsyncMock()
+    return PunishmentService(config, db, bot, AsyncMock())
+
+
+def test_parse_duration_units_and_permanent():
+    assert parse_duration("30m") == 1800
+    assert parse_duration("12h") == 43200
+    assert parse_duration("7d") == 604800
+    assert parse_duration("2w") == 1209600
+    assert parse_duration("permanent") is None
+    assert parse_duration("") is None
+    assert parse_duration(None, default=3600) == 3600
+
+
+def test_parse_duration_rejects_invalid_values():
+    with pytest.raises(PunishmentError):
+        parse_duration("soon")
+    with pytest.raises(PunishmentError):
+        parse_duration("-5m")
+
+
+def test_format_duration():
+    assert format_duration(None) == "Permanent"
+    assert format_duration(3600) == "1h"
+    assert format_duration(90000) == "1d 1h"
+
+
+@pytest.mark.asyncio
+async def test_create_mute_stores_expiry_and_links_account():
+    service = make_service()
+    service.bot.linking.get_link_by_name.return_value = {
+        "discord_id": "42",
+        "minecraft_uuid": "069a79f4-44e9-4726-a5be-fca90e38aaf5",
+        "minecraft_name": "Notch",
+    }
+    service.db.select_one.return_value = None
+    service.db.insert.return_value = [
+        {
+            "id": "punish-id",
+            "type": "mute",
+            "target_discord_id": "42",
+            "target_mc_uuid": "069a79f4-44e9-4726-a5be-fca90e38aaf5",
+            "target_mc_name": "Notch",
+            "reason": "Spam",
+            "active": True,
+        }
+    ]
+
+    punishment = await service.create(
+        type="mute",
+        target_name="notch",
+        reason="Spam",
+        duration_seconds=3600,
+        issued_by="Staff",
+        issued_by_discord_id=1,
+    )
+
+    assert punishment["type"] == "mute"
+    row = service.db.insert.await_args.args[1]
+    assert row["target_mc_name"] == "Notch"
+    assert row["target_discord_id"] == "42"
+    expires = datetime.fromisoformat(row["expires_at"])
+    assert expires > datetime.now(timezone.utc) + timedelta(minutes=59)
+
+
+@pytest.mark.asyncio
+async def test_create_rejects_a_second_active_punishment():
+    service = make_service()
+    service.bot.linking.get_link_by_name.return_value = None
+    service.db.select_one.return_value = {"id": "existing", "active": True}
+
+    with pytest.raises(PunishmentError):
+        await service.create(
+            type="ban",
+            target_name="Griefer",
+            reason="Cheating",
+            duration_seconds=None,
+            issued_by="Staff",
+        )
+    service.db.insert.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_expire_due_lifts_and_deactivates():
+    service = make_service()
+    service.db.select.return_value = [
+        {
+            "id": "punish-id",
+            "type": "mute",
+            "target_discord_id": None,
+            "target_mc_name": "Notch",
+            "expires_at": "2020-01-01T00:00:00+00:00",
+            "active": True,
+        }
+    ]
+    service.db.update.return_value = [
+        {
+            "id": "punish-id",
+            "type": "mute",
+            "target_discord_id": None,
+            "target_mc_name": "Notch",
+            "active": False,
+        }
+    ]
+
+    expired = await service.expire_due()
+
+    assert expired == 1
+    params, patch = service.db.update.await_args.args[1], service.db.update.await_args.args[2]
+    assert params["active"] == "eq.true"
+    assert patch["lifted_by"] == "expiry"
+    assert patch["active"] is False

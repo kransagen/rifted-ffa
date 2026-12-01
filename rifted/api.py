@@ -14,6 +14,7 @@ from .config import Config
 from .minecraft import is_valid_username, normalize_uuid
 from .services.linking import LinkError
 from .services.polls import PollError, parse_duration
+from .services.punishments import PunishmentError, parse_duration as parse_punishment_duration
 from .services.reports import ReportError
 
 if TYPE_CHECKING:
@@ -65,6 +66,13 @@ class ApiServer:
         app.router.add_post("/api/plugin/polls/{poll_id}/stop", self.plugin_poll_stop)
         app.router.add_post(
             "/api/plugin/polls/{poll_id}/cancel", self.plugin_poll_cancel
+        )
+        app.router.add_get(
+            "/api/plugin/punishments/active", self.plugin_punishments_active
+        )
+        app.router.add_post("/api/plugin/punishments", self.plugin_punishment_create)
+        app.router.add_post(
+            "/api/plugin/punishments/lift", self.plugin_punishment_lift
         )
         self.runner = web.AppRunner(app, access_log=None)
         await self.runner.setup()
@@ -530,6 +538,119 @@ class ApiServer:
             log.exception("Could not read poll history")
             return _error("Could not read the poll history.", 500)
         return _json({"ok": True, "polls": states})
+
+    async def plugin_punishments_active(self, request: web.Request) -> web.Response:
+        try:
+            mutes = await self.bot.punishments.active_mutes()
+            bans = await self.bot.punishments.active(type="ban")
+        except Exception:
+            log.exception("Could not read active punishments")
+            return _error("Could not read active punishments.", 500)
+        return _json(
+            {
+                "ok": True,
+                "mutes": mutes,
+                "bans": [
+                    {
+                        "name": row.get("target_mc_name"),
+                        "uuid": row.get("target_mc_uuid"),
+                        "reason": row.get("reason"),
+                        "expires_at": row.get("expires_at"),
+                    }
+                    for row in bans
+                ],
+            }
+        )
+
+    async def plugin_punishment_create(self, request: web.Request) -> web.Response:
+        data = await self._body(request)
+        if data is None:
+            return _error("Expected a JSON body.")
+
+        type_ = str(data.get("type", "")).strip().lower()
+        target = str(data.get("target", "")).strip()
+        reason = str(data.get("reason", "")).strip()
+        staff = data.get("staff") or {}
+        if not isinstance(staff, dict):
+            staff = {}
+        staff_name = str(staff.get("name", "")).strip() or "Minecraft staff"
+        if type_ not in {"ban", "mute"}:
+            return _error("type must be ban or mute.")
+        if not target or len(target) > 32:
+            return _error("Invalid target name.")
+        try:
+            seconds = parse_punishment_duration(
+                str(data.get("duration", "")).strip() or None,
+                default=(
+                    self.config.default_ban_seconds
+                    if type_ == "ban"
+                    else self.config.default_mute_seconds
+                )
+                or None,
+            )
+        except PunishmentError as exc:
+            return _error(str(exc))
+
+        try:
+            punishment = await self.bot.punishments.create(
+                type=type_,
+                target_name=target,
+                reason=reason or "No reason provided.",
+                duration_seconds=seconds,
+                issued_by=staff_name,
+                issued_by_discord_id=None,
+                target_mc_uuid=None,
+                source="minecraft",
+            )
+        except PunishmentError as exc:
+            return _error(str(exc), 409)
+        except Exception:
+            log.exception("Could not create a punishment from the plugin")
+            return _error("The punishment could not be saved.", 500)
+        return _json(
+            {
+                "ok": True,
+                "id": punishment.get("id"),
+                "message": f"{type_.title()} applied to {punishment.get('target_mc_name')}.",
+                "punishment": {
+                    "type": punishment.get("type"),
+                    "name": punishment.get("target_mc_name"),
+                    "reason": punishment.get("reason"),
+                    "expires_at": punishment.get("expires_at"),
+                },
+            }
+        )
+
+    async def plugin_punishment_lift(self, request: web.Request) -> web.Response:
+        data = await self._body(request)
+        if data is None:
+            return _error("Expected a JSON body.")
+        type_ = str(data.get("type", "")).strip().lower()
+        target = str(data.get("target", "")).strip()
+        staff = data.get("staff") or {}
+        if not isinstance(staff, dict):
+            staff = {}
+        staff_name = str(staff.get("name", "")).strip() or "Minecraft staff"
+        if type_ not in {"ban", "mute"}:
+            return _error("type must be ban or mute.")
+        if not target:
+            return _error("target is required.")
+        try:
+            lifted = await self.bot.punishments.lift(
+                type=type_, target_name=target, lifted_by=staff_name
+            )
+        except Exception:
+            log.exception("Could not lift a punishment from the plugin")
+            return _error("The punishment could not be lifted.", 500)
+        if not lifted:
+            return _error(f"No active {type_} found for {target}.", 404)
+        return _json(
+            {
+                "ok": True,
+                "message": f"{type_.title()} lifted for {lifted.get('target_mc_name')}.",
+            }
+        )
+
 
     async def _apply_link_roles(self, member: discord.Member, linked: dict[str, Any]) -> None:
         if self.config.linked_role_id:

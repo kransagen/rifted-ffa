@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 from datetime import datetime, timedelta, timezone
@@ -615,8 +616,6 @@ class ReportService:
         note: str,
     ) -> None:
         reporter_id = report.get("reporter_discord_id")
-        if not reporter_id:
-            return
         titles = {
             "in_progress": "🔧 Your report is being handled",
             "unfinished": "⏸️ Your report is unfinished",
@@ -630,26 +629,61 @@ class ReportService:
             "rejected": "The staff team rejected your report as invalid. You can submit a new report with `/report`.",
         }
         label, color, emoji = ui.report_status({**report, "status": status})
-        e = theme.embed(
-            title=titles.get(status, "Report update"),
-            description=descriptions.get(status, f"Your report status is now **{label}**."),
-            color=color,
-            config=self.config,
-        )
-        e.add_field(name="Report", value=ui.report_label(report), inline=True)
-        e.add_field(name="Reported player", value=str(report.get("target_name") or "—"), inline=True)
-        e.add_field(name="Status", value=f"{emoji} {label}", inline=True)
-        if staff:
-            e.add_field(name="Staff member", value=f"{staff.mention} ({staff})", inline=True)
-        if note:
-            e.add_field(name="Note", value=note[:1000], inline=False)
-        try:
-            user = self.bot.get_user(int(reporter_id)) or await self.bot.fetch_user(
-                int(reporter_id)
+
+        if reporter_id:
+            e = theme.embed(
+                title=titles.get(status, "Report update"),
+                description=descriptions.get(status, f"Your report status is now **{label}**."),
+                color=color,
+                config=self.config,
             )
-            await user.send(embed=e)
+            e.add_field(name="Report", value=ui.report_label(report), inline=True)
+            e.add_field(name="Reported player", value=str(report.get("target_name") or "—"), inline=True)
+            e.add_field(name="Status", value=f"{emoji} {label}", inline=True)
+            if staff:
+                e.add_field(name="Staff member", value=f"{staff.mention} ({staff})", inline=True)
+            if note:
+                field_name = "Resolution" if status == "resolved" else "Note"
+                e.add_field(name=field_name, value=note[:1000], inline=False)
+            try:
+                user = self.bot.get_user(int(reporter_id)) or await self.bot.fetch_user(
+                    int(reporter_id)
+                )
+                await user.send(embed=e)
+            except Exception:
+                log.debug("Could not DM report reporter %s", reporter_id, exc_info=True)
+
+        # Tell the reporter in Minecraft too when the report is closed. This also
+        # covers players who never linked their Discord account.
+        if status in {"resolved", "rejected"}:
+            await self._notify_in_game(report, status, note)
+
+    async def _notify_in_game(
+        self, report: dict[str, Any], status: str, note: str
+    ) -> None:
+        player = str(report.get("reporter_mc_name") or "").strip()
+        if not player or not getattr(self.config, "rcon_enabled", False) or not getattr(
+            self.config, "rcon_password", ""
+        ):
+            return
+        label = ui.report_label(report)
+        target = str(report.get("target_name") or "the reported player")
+        if status == "resolved":
+            headline = f"Your report {label} against {target} was resolved."
+            color = "green"
+        else:
+            headline = f"Your report {label} against {target} was rejected."
+            color = "red"
+        detail = f" {note.strip()}" if note.strip() else ""
+        text = f"[{self.config.bot_name}] {headline}{detail}"
+        payload = json.dumps(
+            {"text": text[:900], "color": color},
+            ensure_ascii=False,
+        )
+        try:
+            await self.bot.rcon.command(f"tellraw {player} {payload}")
         except Exception:
-            log.debug("Could not DM report reporter %s", reporter_id, exc_info=True)
+            log.debug("Could not notify %s in Minecraft about report %s", player, label, exc_info=True)
 
     # ------------------------------------------------------------------ archive
     async def cleanup_archive(self, keep_days: int) -> int:

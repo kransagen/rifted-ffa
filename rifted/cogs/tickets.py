@@ -305,6 +305,44 @@ class TicketCog(commands.Cog):
             action = parts[1] if len(parts) > 1 else ""
             ticket_id = parts[2] if len(parts) > 2 else ""
 
+            if action == "rate":
+                raw_rating = parts[3] if len(parts) > 3 else ""
+                await interaction.response.defer(ephemeral=True, thinking=True)
+                try:
+                    rating = int(raw_rating)
+                    await self.bot.tickets.rate(ticket_id, interaction.user.id, rating)
+                except (TypeError, ValueError):
+                    await interaction.followup.send(
+                        embed=theme.error("Invalid rating.", config=self.bot.config),
+                        ephemeral=True,
+                    )
+                    return
+                except TicketError as exc:
+                    await interaction.followup.send(
+                        embed=theme.error(str(exc), config=self.bot.config), ephemeral=True
+                    )
+                    return
+                except Exception:
+                    log.exception("Could not save ticket rating")
+                    await interaction.followup.send(
+                        embed=theme.error(
+                            "Your rating could not be saved. Please try again.",
+                            config=self.bot.config,
+                        ),
+                        ephemeral=True,
+                    )
+                    return
+                await interaction.followup.send(
+                    embed=ui.ticket_rating_thanks(self.bot.config, rating),
+                    ephemeral=True,
+                )
+                try:
+                    if interaction.message is not None:
+                        await interaction.message.edit(view=None)
+                except discord.HTTPException:
+                    pass
+                return
+
             if action == "claim":
                 if not self._is_staff(interaction):
                     await interaction.response.send_message(

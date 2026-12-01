@@ -177,7 +177,25 @@ class TicketService:
                 roles=[staff_role] if staff_role else [], users=[user], everyone=False
             ),
         )
+        await self._send_category_message(channel, category)
         return ticket, channel
+
+    async def _send_category_message(
+        self, channel: discord.TextChannel, category: str
+    ) -> None:
+        """Post the category-specific instructions or staff application questions."""
+        label = ui.TICKET_CATEGORIES.get(category, ("Ticket", "🎫", ""))[0]
+        try:
+            await channel.send(
+                embed=theme.embed(
+                    title=f"📋 {label} • What we need from you",
+                    description=ui.ticket_category_message(category),
+                    color=theme.PURPLE_LIGHT,
+                    config=self.config,
+                )
+            )
+        except discord.HTTPException:
+            log.debug("Could not send category message for %s", category, exc_info=True)
 
     async def claim(self, ticket_id: str, staff: discord.Member) -> dict[str, Any]:
         updated = await self.db.update(
@@ -274,6 +292,7 @@ class TicketService:
             log.exception("Could not write transcript for ticket %s", ticket.get("id"))
 
         await self._send_transcript(ticket, transcript_path, channel, closed_by, reason)
+        await self._send_transcript_dm(ticket, transcript_path, reason)
 
         try:
             await channel.send(
@@ -335,3 +354,86 @@ class TicketService:
             await target.send(embed=e)
         except Exception:
             log.exception("Could not send ticket transcript to Discord")
+
+    async def _send_transcript_dm(
+        self,
+        ticket: dict[str, Any],
+        path: Path | None,
+        reason: str,
+    ) -> None:
+        """DM the closed ticket transcript and offer a rating."""
+        raw_user = ticket.get("user_id")
+        if not raw_user:
+            return
+        try:
+            user_id = int(raw_user)
+        except (TypeError, ValueError):
+            return
+        try:
+            user = self.bot.get_user(user_id) or await self.bot.fetch_user(user_id)
+        except Exception:
+            log.debug("Could not fetch ticket owner %s for transcript DM", raw_user, exc_info=True)
+            return
+
+        number = ticket.get("ticket_number", "—")
+        category_label = ui.TICKET_CATEGORIES.get(
+            str(ticket.get("category")), ("Ticket", "🎫", "")
+        )[0]
+        e = theme.embed(
+            title=f"📄 Your ticket #{number} was closed",
+            description=(
+                f"**Category:** {category_label}\n"
+                f"**Reason:** {reason[:500]}\n\n"
+                "The full transcript is attached. Please rate how we handled your ticket below."
+            ),
+            color=theme.PURPLE_DARK,
+            config=self.config,
+        )
+        view = ui.TicketRatingView(str(ticket["id"]))
+        try:
+            exists = path is not None and await asyncio.to_thread(path.exists)
+            if exists and path is not None:
+                size = (await asyncio.to_thread(path.stat)).st_size
+                if size <= 7 * 1024 * 1024:
+                    await user.send(
+                        embed=e,
+                        file=discord.File(path, filename=path.name),
+                        view=view,
+                    )
+                    return
+                e.add_field(
+                    name="Transcript",
+                    value="The transcript is too large to attach. Ask staff for a copy.",
+                    inline=False,
+                )
+            await user.send(embed=e, view=view)
+        except discord.Forbidden:
+            log.info("Could not DM ticket transcript to %s - DMs are closed", user_id)
+        except Exception:
+            log.debug("Could not DM ticket transcript to %s", user_id, exc_info=True)
+
+    async def rate(self, ticket_id: str, user_id: int, rating: int) -> dict[str, Any]:
+        if rating not in ui.TICKET_RATING_LABELS:
+            raise TicketError("Choose a rating between 1 and 5 stars.")
+        ticket = await self.get(ticket_id)
+        if not ticket:
+            raise TicketError("That ticket does not exist anymore.")
+        if str(ticket.get("user_id")) != str(user_id):
+            raise TicketError("Only the ticket owner can rate this ticket.")
+        existing = await self.db.select_one(
+            "ticket_ratings", params={"ticket_id": f"eq.{ticket_id}"}
+        )
+        if existing:
+            raise TicketError("You have already rated this ticket. Thank you!")
+        rows = await self.db.insert(
+            "ticket_ratings",
+            {
+                "ticket_id": ticket_id,
+                "user_id": str(user_id),
+                "rating": int(rating),
+            },
+        )
+        if not rows:
+            raise TicketError("Your rating could not be saved. Please try again.")
+        log.info("Ticket %s rated %s/5 by %s", ticket.get("ticket_number"), rating, user_id)
+        return rows[0]

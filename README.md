@@ -9,11 +9,13 @@ Discord bot for the **RIFTED FFA** Minecraft server. It replaces the account lin
 - 🔗 **Account linking** – Minecraft account verification with a short in-game code, online-mode and offline-mode servers
 - 🛡️ **LuckPerms role sync** – Discord roles are applied to LuckPerms groups over RCON; mappings can be managed with `/rolesync add`, `/rolesync remove` and `/rolesync list`
 - 🚨 **Reports** – guided report flow, statuses, archive and a private staff/reporter channel
-- 🎫 **Tickets** – panel, private channels, claim, add member and HTML transcript
+- 🎫 **Tickets** – seven categories with per-category instructions, staff application questions, private channels, claim, add member, HTML transcript, transcript DM and a 1–5 star rating
+- 🔨 **Bans & mutes** – `/ban`, `/mute`, `/unban`, `/unmute` and `/punishments`; Discord roles, database expiry and in-game chat blocking
 - 📡 **Server stats** – `/status`, live player-count voice channels, presence, MOTD and ping
 - 🛡️ **Staff chat bridge** – Discord staff channel ↔ in-game staff chat
 - 📊 **Polls** – create polls on Discord or from the game, vote with buttons, live results and history
 - 🎉 **Giveaway results** – the plugin sends finalists and the winner to Discord
+- 📜 **Command overview** – the plugin lists every command a player may use via `/commands`
 - 🔌 **Plugin API** – authenticated HTTP bridge for the Paper plugin
 
 ## Requirements
@@ -49,7 +51,7 @@ The bot configures its own Supabase schema. Add the **direct Postgres connection
 SUPABASE_DB_URL=postgresql://postgres:PASSWORD@db.xxxx.supabase.co:5432/postgres
 ```
 
-On every startup the bot connects to Postgres and creates or upgrades all tables (`discord_links`, `link_codes`, `reports`, `tickets`, `polls`, `poll_votes`, `role_sync_log`). The bundled schema is idempotent, so restarting the bot is safe. URL-encode special characters in the password and use the direct connection on port `5432`, not the transaction pooler.
+On every startup the bot connects to Postgres and creates or upgrades all tables (`discord_links`, `link_codes`, `reports`, `tickets`, `ticket_ratings`, `polls`, `poll_votes`, `punishments`, `role_sync_log`). The bundled schema is idempotent, so restarting the bot is safe. URL-encode special characters in the password and use the direct connection on port `5432`, not the transaction pooler.
 
 You can also run the setup without starting the bot:
 
@@ -108,12 +110,18 @@ RCON_PASSWORD=...
 
 STAFF_ROLE_ID=...
 LINKED_ROLE_ID=...
+MUTE_ROLE_ID=...
+BAN_ROLE_ID=...
 REPORTS_CHANNEL_ID=...
 TICKET_CATEGORY_ID=...
 TICKET_TRANSCRIPTS_CHANNEL_ID=...
 STAFF_CHAT_CHANNEL_ID=...
 POLLS_CHANNEL_ID=...
 GIVEAWAY_CHANNEL_ID=...
+
+DEFAULT_MUTE_SECONDS=3600
+DEFAULT_BAN_SECONDS=0
+PUNISHMENT_CHECK_SECONDS=60
 
 API_HOST=0.0.0.0
 API_PORT=8080
@@ -156,6 +164,11 @@ Mappings from `.env` (`MOD_ROLE_IDS`, `ROLE_MAPPINGS`) are still supported and a
 | `/ticket close` | staff / owner | Close a ticket |
 | `/ticket add` | staff | Add a member to a ticket |
 | `/ticket info` | ticket members | Ticket information |
+| `/ban <player> [duration] [reason]` | staff | Ban a player on the Minecraft server |
+| `/mute <player> [duration] [reason]` | staff | Mute a player on the Minecraft server |
+| `/unban <player>` | staff | Lift an active ban |
+| `/unmute <player>` | staff | Lift an active mute |
+| `/punishments [player]` | staff | Active punishments or a player's history |
 | `/poll create <question> [duration] [live]` | staff | Create a yes/no poll |
 | `/poll status` | everyone | Show the running poll |
 | `/poll stop` | staff | End the poll and post results |
@@ -189,6 +202,9 @@ The bot exposes an authenticated HTTP API on `API_PORT`. Every `/api/plugin/*` r
 | `POST` | `/api/plugin/polls/{id}/vote` | Cast or change a vote |
 | `POST` | `/api/plugin/polls/{id}/stop` | End a poll |
 | `POST` | `/api/plugin/polls/{id}/cancel` | Cancel a poll |
+| `GET` | `/api/plugin/punishments/active` | Active mutes and bans |
+| `POST` | `/api/plugin/punishments` | Create a ban or mute from the game |
+| `POST` | `/api/plugin/punishments/lift` | Lift a ban or mute |
 
 ## Development
 

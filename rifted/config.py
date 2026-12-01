@@ -96,6 +96,8 @@ class Config:
 
     staff_role_id: int | None
     linked_role_id: int | None
+    mute_role_id: int | None = None
+    ban_role_id: int | None = None
     mod_role_ids: list[int] = field(default_factory=list)
     mod_group: str = "mod"
     role_mappings: list[RoleMapping] = field(default_factory=list)
@@ -122,6 +124,10 @@ class Config:
     link_code_ttl_seconds: int = 900
     report_cooldown_seconds: int = 300
     report_archive_keep_days: int = 14
+
+    default_mute_seconds: int = 3600
+    default_ban_seconds: int = 0
+    punishment_check_seconds: int = 60
 
     data_dir: Path = PROJECT_ROOT / "data"
     log_level: str = "INFO"
@@ -203,6 +209,8 @@ class Config:
             rcon_password=_str("RCON_PASSWORD"),
             staff_role_id=_int("STAFF_ROLE_ID"),
             linked_role_id=_int("LINKED_ROLE_ID"),
+            mute_role_id=_int("MUTE_ROLE_ID"),
+            ban_role_id=_int("BAN_ROLE_ID"),
             mod_role_ids=mod_role_ids,
             mod_group=mod_group,
             role_mappings=mappings,
@@ -226,6 +234,15 @@ class Config:
             report_cooldown_seconds=max(0, _int("REPORT_COOLDOWN_SECONDS", 300) or 0),
             report_archive_keep_days=max(
                 0, _int("REPORT_ARCHIVE_KEEP_DAYS", 14) or 0
+            ),
+            default_mute_seconds=max(
+                0, _int("DEFAULT_MUTE_SECONDS", 3600) or 0
+            ),
+            default_ban_seconds=max(
+                0, _int("DEFAULT_BAN_SECONDS", 0) or 0
+            ),
+            punishment_check_seconds=max(
+                15, _int("PUNISHMENT_CHECK_SECONDS", 60) or 60
             ),
             data_dir=data_dir,
             log_level=_str("LOG_LEVEL", "INFO").upper() or "INFO",
@@ -256,6 +273,10 @@ class Config:
             warnings.append("TICKET_TRANSCRIPTS_CHANNEL_ID is not set - transcripts will only be saved locally.")
         if self.linked_role_id is None:
             warnings.append("LINKED_ROLE_ID is not set - linked players will not get a Discord role.")
+        if self.mute_role_id is None:
+            warnings.append("MUTE_ROLE_ID is not set - muted players will not get a Discord mute role.")
+        if self.ban_role_id is None:
+            warnings.append("BAN_ROLE_ID is not set - banned players will not get a Discord ban role.")
         if self.staff_chat_channel_id is None:
             warnings.append("STAFF_CHAT_CHANNEL_ID is not set - the staff chat bridge is disabled.")
         if self.polls_channel_id is None and self.staff_chat_channel_id is None:

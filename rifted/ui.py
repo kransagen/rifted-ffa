@@ -10,10 +10,102 @@ from . import theme
 
 TICKET_CATEGORIES: dict[str, tuple[str, str, str]] = {
     "general": ("General Support", "💬", "Questions, account help or anything else."),
-    "player": ("Player Report", "🚨", "Report a rule breaker with evidence."),
-    "bug": ("Bug Report", "🐛", "Something on the server or Discord is broken."),
+    "player": ("Report a Player", "🚨", "Report a rule breaker with evidence."),
     "appeal": ("Appeal", "⚖️", "Appeal a punishment or a ban."),
+    "vip": ("VIP", "💎", "VIP rank, perks and store questions."),
     "other": ("Other", "📩", "Anything that does not fit the categories above."),
+    "partnerships": ("Partnerships", "🤝", "Partnership and collaboration offers."),
+    "staff_application": ("Staff Application", "🛡️", "Apply to join the RIFTED FFA staff team."),
+    # Legacy category kept so old tickets still render correctly.
+    "bug": ("Bug Report", "🐛", "Something on the server or Discord is broken."),
+}
+
+# Categories shown on the public panel, in button order.
+TICKET_PANEL_KEYS = (
+    "general",
+    "player",
+    "appeal",
+    "vip",
+    "other",
+    "partnerships",
+    "staff_application",
+)
+
+STAFF_APPLICATION_QUESTIONS = (
+    "What is your Minecraft username and Discord tag?",
+    "How old are you and what time zone are you in?",
+    "How active are you on RIFTED FFA (days and hours per week)?",
+    "Do you have previous staff or moderation experience? Describe it.",
+    "Why do you want to join the RIFTED FFA staff team?",
+    "How would you handle a player who keeps breaking the rules after a warning?",
+    "Is there anything else we should know about you?",
+)
+
+# Per-category message posted right after a ticket channel is created.
+TICKET_CATEGORY_MESSAGES: dict[str, str] = {
+    "general": (
+        "Thanks for opening a ticket! Describe your issue in as much detail as possible. "
+        "Include your Minecraft username, what you were doing and any error messages. "
+        "A staff member will reply as soon as possible."
+    ),
+    "player": (
+        "Thanks for the report. Please send:\n"
+        "• the **exact Minecraft username** of the player,\n"
+        "• **what happened** and when,\n"
+        "• **evidence** (clip, screenshot or chat log) if you have any.\n\n"
+        "Do not open a report ticket for something that is not a rule violation."
+    ),
+    "appeal": (
+        "Please include:\n"
+        "• your **Minecraft username**,\n"
+        "• what punishment you received and **when**,\n"
+        "• why you think it should be removed.\n\n"
+        "Appeals are reviewed by staff; the decision may take some time."
+    ),
+    "vip": (
+        "Thanks for your interest in VIP. Tell us:\n"
+        "• your **Minecraft username**,\n"
+        "• which VIP rank or perk you are asking about,\n"
+        "• what exactly you need help with (purchase, missing perk, etc.)."
+    ),
+    "other": (
+        "Tell us what you need help with. Include your **Minecraft username** and any "
+        "relevant details. If your issue fits another category, staff may move the ticket."
+    ),
+    "partnerships": (
+        "Thanks for reaching out! Please include:\n"
+        "• your **server, community or brand name**,\n"
+        "• what you are proposing,\n"
+        "• links to your Discord/website and current member counts.\n\n"
+        "We review every partnership request individually."
+    ),
+    "staff_application": (
+        "Thanks for applying to the RIFTED FFA staff team! Please answer the questions "
+        "below in **one message** so we can review your application. Take your time and "
+        "be honest — copy-paste the questions and write your answers under each one."
+    ),
+}
+
+
+def ticket_category_message(category: str) -> str:
+    if category == "staff_application":
+        questions = "\n".join(
+            f"**{index}.** {question}"
+            for index, question in enumerate(STAFF_APPLICATION_QUESTIONS, 1)
+        )
+        return f"{TICKET_CATEGORY_MESSAGES[category]}\n\n{questions}"
+    return TICKET_CATEGORY_MESSAGES.get(
+        category,
+        TICKET_CATEGORY_MESSAGES["other"],
+    )
+
+
+TICKET_RATING_LABELS = {
+    1: ("⭐", "Very bad"),
+    2: ("⭐⭐", "Bad"),
+    3: ("⭐⭐⭐", "Okay"),
+    4: ("⭐⭐⭐⭐", "Good"),
+    5: ("⭐⭐⭐⭐⭐", "Excellent"),
 }
 
 
@@ -207,7 +299,8 @@ def ticket_panel_embed(config: Config) -> discord.Embed:
         "A private channel will be created where only you and the staff team can talk.",
         "",
     ]
-    for _key, (label, emoji, description) in TICKET_CATEGORIES.items():
+    for _key in TICKET_PANEL_KEYS:
+        label, emoji, description = TICKET_CATEGORIES[_key]
         lines.append(f"{emoji} **{label}** — {description}")
     lines.append("")
     lines.append("Please do not open a ticket for something that belongs in another category.")
@@ -221,22 +314,20 @@ def ticket_panel_embed(config: Config) -> discord.Embed:
 
 def ticket_panel_view() -> discord.ui.View:
     view = discord.ui.View(timeout=None)
-    styles = [
-        discord.ButtonStyle.primary,
-        discord.ButtonStyle.danger,
-        discord.ButtonStyle.secondary,
-        discord.ButtonStyle.secondary,
-        discord.ButtonStyle.secondary,
-    ]
-    for (key, (label, emoji, _description)), style in zip(
-        TICKET_CATEGORIES.items(), styles, strict=True
-    ):
+    styles = {
+        "general": discord.ButtonStyle.primary,
+        "player": discord.ButtonStyle.danger,
+        "staff_application": discord.ButtonStyle.success,
+    }
+    for index, key in enumerate(TICKET_PANEL_KEYS):
+        label, emoji, _description = TICKET_CATEGORIES[key]
         view.add_item(
             discord.ui.Button(
                 label=label,
                 emoji=emoji,
-                style=style,
+                style=styles.get(key, discord.ButtonStyle.secondary),
                 custom_id=f"ticket:open:{key}",
+                row=index // 4,
             )
         )
     return view
@@ -288,6 +379,44 @@ def ticket_actions_view(ticket: dict[str, Any]) -> discord.ui.View:
         )
     )
     return view
+
+
+def ticket_rating_embed(ticket: dict[str, Any], config: Config) -> discord.Embed:
+    number = ticket.get("ticket_number", "—")
+    return theme.embed(
+        title="⭐ How was your ticket experience?",
+        description=(
+            f"Your ticket **#{number}** has been closed.\n\n"
+            "Please rate how the staff team handled it. Your rating helps us improve.\n"
+            "Click one of the buttons below — you can only rate each ticket once."
+        ),
+        color=theme.PURPLE,
+        config=config,
+    )
+
+
+class TicketRatingView(discord.ui.View):
+    def __init__(self, ticket_id: str):
+        super().__init__(timeout=None)
+        for value in range(1, 6):
+            _stars, label = TICKET_RATING_LABELS[value]
+            button = discord.ui.Button(
+                label=f"{value} • {label}",
+                emoji="⭐",
+                style=discord.ButtonStyle.secondary,
+                custom_id=f"ticket:rate:{ticket_id}:{value}",
+                row=0,
+            )
+            self.add_item(button)
+
+
+def ticket_rating_thanks(config: Config, rating: int) -> discord.Embed:
+    stars, label = TICKET_RATING_LABELS[rating]
+    return theme.success(
+        f"You rated this ticket **{stars} ({label})**. Thank you for the feedback!",
+        title="Thanks for your rating",
+        config=config,
+    )
 
 
 def poll_bar(yes: int, no: int, size: int = 10) -> str:
