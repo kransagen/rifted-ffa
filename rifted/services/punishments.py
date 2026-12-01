@@ -300,6 +300,8 @@ class PunishmentService:
             await self._apply_role(punishment)
         if type == "ban":
             await self._apply_mc_ban(punishment, reason)
+        elif type == "mute":
+            await self._apply_mc_mute(punishment, reason)
         await self._notify(punishment)
 
         label = TYPE_LABELS[type][0]
@@ -344,6 +346,8 @@ class PunishmentService:
         await self._remove_role(punishment)
         if str(punishment.get("type")) == "ban":
             await self._lift_mc_ban(str(punishment.get("target_mc_name") or ""))
+        elif str(punishment.get("type")) == "mute":
+            await self._lift_mc_mute(str(punishment.get("target_mc_name") or ""))
         await self._notify_lifted(punishment, lifted_by)
         return punishment
 
@@ -375,6 +379,8 @@ class PunishmentService:
             await self._remove_role(punishment)
             if str(punishment.get("type")) == "ban":
                 await self._lift_mc_ban(str(punishment.get("target_mc_name") or ""))
+            elif str(punishment.get("type")) == "mute":
+                await self._lift_mc_mute(str(punishment.get("target_mc_name") or ""))
             await self._notify_lifted(punishment, "expiry")
             expired += 1
         if expired:
@@ -459,6 +465,25 @@ class PunishmentService:
         # for setups where the plugin is not installed or was just updated.
         await self._mc_command(f"riftedunban {name}")
         await self._mc_command(f"pardon {name}")
+
+    async def _apply_mc_mute(self, punishment: dict[str, Any], reason: str) -> None:
+        """Mute through the plugin so only Minecraft chat is blocked."""
+        name = str(punishment.get("target_mc_name") or "").strip()
+        if not name:
+            return
+        expiry_millis = 0
+        expires = _dt(punishment.get("expires_at"))
+        if expires is not None:
+            expiry_millis = max(0, int(expires.timestamp() * 1000))
+        safe_reason = re.sub(r"\s+", " ", reason or "No reason provided.").strip()
+        safe_reason = safe_reason[:200] or "No reason provided."
+        await self._mc_command(f"riftedmute {name} {expiry_millis} {safe_reason}")
+
+    async def _lift_mc_mute(self, name: str) -> None:
+        name = (name or "").strip()
+        if not name:
+            return
+        await self._mc_command(f"riftedunmute {name}")
 
     async def _mc_command(self, command: str) -> None:
         if not self.config.rcon_enabled or not self.config.rcon_password:

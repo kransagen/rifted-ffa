@@ -207,3 +207,66 @@ async def test_lift_ban_clears_plugin_cache_and_vanilla_ban():
     commands = [call.args[0] for call in service.rcon.command.await_args_list]
     assert "riftedunban Notch" in commands
     assert "pardon Notch" in commands
+
+
+@pytest.mark.asyncio
+async def test_create_mute_uses_plugin_mute_command_with_expiry():
+    service = make_service()
+    service.config.rcon_enabled = True
+    service.config.rcon_password = "secret"
+    service.rcon.command.return_value = "ok"
+    service.db.select_one.return_value = None
+    expires = datetime.now(timezone.utc) + timedelta(hours=1)
+    service.db.insert.return_value = [
+        {
+            "id": "mute-id",
+            "type": "mute",
+            "target_discord_id": None,
+            "target_mc_name": "Notch",
+            "reason": "Spam",
+            "expires_at": expires.isoformat(),
+            "active": True,
+        }
+    ]
+
+    await service.create(
+        type="mute",
+        target_name="Notch",
+        reason="Spam",
+        duration_seconds=3600,
+        issued_by="Staff",
+    )
+
+    commands = [call.args[0] for call in service.rcon.command.await_args_list]
+    mute_command = next(command for command in commands if command.startswith("riftedmute Notch "))
+    expiry_millis, reason = mute_command.split(" ")[2:]
+    assert int(expiry_millis) > 0
+    assert reason == "Spam"
+
+
+@pytest.mark.asyncio
+async def test_lift_mute_clears_plugin_cache():
+    service = make_service()
+    service.config.rcon_enabled = True
+    service.config.rcon_password = "secret"
+    service.rcon.command.return_value = "ok"
+    service.db.select_one.return_value = {
+        "id": "mute-id",
+        "active": True,
+        "type": "mute",
+        "target_mc_name": "Notch",
+    }
+    service.db.update.return_value = [
+        {
+            "id": "mute-id",
+            "active": False,
+            "type": "mute",
+            "target_mc_name": "Notch",
+        }
+    ]
+
+    await service.lift(type="mute", target_name="Notch", lifted_by="Staff")
+
+    commands = [call.args[0] for call in service.rcon.command.await_args_list]
+    assert "riftedunmute Notch" in commands
+
