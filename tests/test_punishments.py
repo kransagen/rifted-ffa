@@ -19,7 +19,6 @@ def make_service() -> PunishmentService:
         rcon_enabled=False,
         rcon_password="",
         ban_role_id=None,
-        mute_role_id=None,
         default_ban_seconds=0,
         default_mute_seconds=3600,
         punishment_check_seconds=60,
@@ -145,3 +144,66 @@ async def test_expire_due_lifts_and_deactivates():
     assert params["active"] == "eq.true"
     assert patch["lifted_by"] == "expiry"
     assert patch["active"] is False
+
+
+@pytest.mark.asyncio
+async def test_create_ban_uses_plugin_ban_command_with_expiry():
+    service = make_service()
+    service.config.rcon_enabled = True
+    service.config.rcon_password = "secret"
+    service.rcon.command.return_value = "ok"
+    service.db.select_one.return_value = None
+    expires = datetime.now(timezone.utc) + timedelta(days=1)
+    service.db.insert.return_value = [
+        {
+            "id": "ban-id",
+            "type": "ban",
+            "target_discord_id": None,
+            "target_mc_name": "Notch",
+            "reason": "Cheating",
+            "expires_at": expires.isoformat(),
+            "active": True,
+        }
+    ]
+
+    await service.create(
+        type="ban",
+        target_name="Notch",
+        reason="Cheating",
+        duration_seconds=86400,
+        issued_by="Staff",
+    )
+
+    commands = [call.args[0] for call in service.rcon.command.await_args_list]
+    ban_command = next(command for command in commands if command.startswith("riftedban Notch "))
+    expiry_millis, reason = ban_command.split(" ")[2:]
+    assert int(expiry_millis) > 0
+    assert reason == "Cheating"
+
+
+@pytest.mark.asyncio
+async def test_lift_ban_clears_plugin_cache_and_vanilla_ban():
+    service = make_service()
+    service.config.rcon_enabled = True
+    service.config.rcon_password = "secret"
+    service.rcon.command.return_value = "ok"
+    service.db.select_one.return_value = {
+        "id": "ban-id",
+        "active": True,
+        "type": "ban",
+        "target_mc_name": "Notch",
+    }
+    service.db.update.return_value = [
+        {
+            "id": "ban-id",
+            "active": False,
+            "type": "ban",
+            "target_mc_name": "Notch",
+        }
+    ]
+
+    await service.lift(type="ban", target_name="Notch", lifted_by="Staff")
+
+    commands = [call.args[0] for call in service.rcon.command.await_args_list]
+    assert "riftedunban Notch" in commands
+    assert "pardon Notch" in commands

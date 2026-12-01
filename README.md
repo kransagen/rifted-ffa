@@ -10,7 +10,8 @@ Discord bot for the **RIFTED FFA** Minecraft server. It replaces the account lin
 - 🛡️ **LuckPerms role sync** – Discord roles are applied to LuckPerms groups over RCON; mappings can be managed with `/rolesync add`, `/rolesync remove` and `/rolesync list`
 - 🚨 **Reports** – guided report flow, statuses, archive and a private staff/reporter channel
 - 🎫 **Tickets** – seven categories with per-category instructions, staff application questions, private channels, claim, add member, HTML transcript, transcript DM and a 1–5 star rating
-- 🔨 **Bans & mutes** – `/ban`, `/mute`, `/unban`, `/unmute` and `/punishments`; Discord roles, database expiry and in-game chat blocking
+- 🔨 **Bans & mutes** – `/ban`, `/mute`, `/unban`, `/unmute` and `/punishments`; bans get a Discord role and a custom in-game ban screen, mutes only block Minecraft chat
+- ❄️ **Freeze** – `/freeze` keeps a suspected cheater in place during a screenshare; `/unfreeze` releases them
 - 📡 **Server stats** – `/status`, live player-count voice channels, presence, MOTD and ping
 - 🛡️ **Staff chat bridge** – Discord staff channel ↔ in-game staff chat
 - 📊 **Polls** – create polls on Discord or from the game, vote with buttons, live results and history
@@ -168,8 +169,7 @@ Mappings from `.env` (`MOD_ROLE_IDS`, `ROLE_MAPPINGS`) are still supported and a
 | `/mute <player> [duration] [reason]` | staff | Mute a player on the Minecraft server |
 | `/unban <player>` | staff | Lift an active ban |
 | `/unmute <player>` | staff | Lift an active mute |
-| `/punishments [player]` | staff | Active punishments or a player's history |
-| `/poll create <question> [duration] [live]` | staff | Create a yes/no poll |
+| `/punishments [player]` | staff | Active punishments or a player's history || `/poll create <question> [duration] [live]` | staff | Create a yes/no poll |
 | `/poll status` | everyone | Show the running poll |
 | `/poll stop` | staff | End the poll and post results |
 | `/poll cancel` | staff | Cancel the poll |

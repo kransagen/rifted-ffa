@@ -299,7 +299,7 @@ class PunishmentService:
         if target_discord_id:
             await self._apply_role(punishment)
         if type == "ban":
-            await self._mc_command(f"ban {target_name} {reason}")
+            await self._apply_mc_ban(punishment, reason)
         await self._notify(punishment)
 
         label = TYPE_LABELS[type][0]
@@ -343,7 +343,7 @@ class PunishmentService:
         punishment = updated[0]
         await self._remove_role(punishment)
         if str(punishment.get("type")) == "ban":
-            await self._mc_command(f"pardon {punishment.get('target_mc_name')}")
+            await self._lift_mc_ban(str(punishment.get("target_mc_name") or ""))
         await self._notify_lifted(punishment, lifted_by)
         return punishment
 
@@ -374,7 +374,7 @@ class PunishmentService:
             punishment = updated[0]
             await self._remove_role(punishment)
             if str(punishment.get("type")) == "ban":
-                await self._mc_command(f"pardon {punishment.get('target_mc_name')}")
+                await self._lift_mc_ban(str(punishment.get("target_mc_name") or ""))
             await self._notify_lifted(punishment, "expiry")
             expired += 1
         if expired:
@@ -383,9 +383,11 @@ class PunishmentService:
 
     # ------------------------------------------------------------------ roles
     async def _role_id(self, punishment: dict[str, Any]) -> int | None:
-        if str(punishment.get("type")) == "ban":
-            return self.config.ban_role_id
-        return self.config.mute_role_id
+        # Mutes are enforced only in Minecraft (the plugin cancels chat), so
+        # they intentionally never touch the player's Discord account.
+        if str(punishment.get("type")) != "ban":
+            return None
+        return self.config.ban_role_id
 
     async def _apply_role(self, punishment: dict[str, Any]) -> None:
         role_id = await self._role_id(punishment)
@@ -435,6 +437,28 @@ class PunishmentService:
             await member.remove_roles(role, reason=f"{punishment.get('type')} lifted")
         except discord.HTTPException:
             log.exception("Could not remove punishment role from %s", member.id)
+
+    async def _apply_mc_ban(self, punishment: dict[str, Any], reason: str) -> None:
+        """Ban through the plugin so the player sees the custom ban screen."""
+        name = str(punishment.get("target_mc_name") or "").strip()
+        if not name:
+            return
+        expiry_millis = 0
+        expires = _dt(punishment.get("expires_at"))
+        if expires is not None:
+            expiry_millis = max(0, int(expires.timestamp() * 1000))
+        safe_reason = re.sub(r"\s+", " ", reason or "No reason provided.").strip()
+        safe_reason = safe_reason[:200] or "No reason provided."
+        await self._mc_command(f"riftedban {name} {expiry_millis} {safe_reason}")
+
+    async def _lift_mc_ban(self, name: str) -> None:
+        name = (name or "").strip()
+        if not name:
+            return
+        # riftedunban clears the plugin cache immediately; pardon is a fallback
+        # for setups where the plugin is not installed or was just updated.
+        await self._mc_command(f"riftedunban {name}")
+        await self._mc_command(f"pardon {name}")
 
     async def _mc_command(self, command: str) -> None:
         if not self.config.rcon_enabled or not self.config.rcon_password:
