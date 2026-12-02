@@ -279,7 +279,7 @@ class TicketService:
 
         transcript_path: Path | None = None
         try:
-            html_text = build_transcript(
+            text = build_transcript(
                 ticket=ticket,
                 messages=messages,
                 guild_name=channel.guild.name,
@@ -288,9 +288,9 @@ class TicketService:
             directory = self.config.data_dir / "transcripts"
             directory.mkdir(parents=True, exist_ok=True)
             transcript_path = directory / (
-                f"ticket-{ticket.get('ticket_number', 'unknown')}-{int(datetime.now().timestamp())}.html"
+                f"ticket-{ticket.get('ticket_number', 'unknown')}-{int(datetime.now().timestamp())}.txt"
             )
-            await asyncio.to_thread(transcript_path.write_text, html_text, encoding="utf-8")
+            await asyncio.to_thread(transcript_path.write_text, text, encoding="utf-8")
             await self.db.update(
                 "tickets",
                 {"id": f"eq.{ticket['id']}"},
