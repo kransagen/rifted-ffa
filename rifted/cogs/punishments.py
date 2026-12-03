@@ -289,6 +289,7 @@ class PunishmentCog(commands.Cog):
             app_commands.Choice(name="Mute", value="mute"),
             app_commands.Choice(name="Voice mute", value="voicemute"),
             app_commands.Choice(name="Freeze", value="freeze"),
+            app_commands.Choice(name="Kick", value="kick"),
         ],
     )
     async def audit(
