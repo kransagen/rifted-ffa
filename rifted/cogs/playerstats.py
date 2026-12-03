@@ -12,13 +12,11 @@ from ..services.stats import current_week_start
 log = logging.getLogger(__name__)
 
 CATEGORIES = {
-    "kills": ("Kills", "⚔️"),
-    "deaths": ("Deaths", "💀"),
-    "kd": ("K/D", "📈"),
-    "playtime": ("Playtime", "⏱️"),
+    "kills": "Kills",
+    "deaths": "Deaths",
+    "kd": "K/D",
+    "playtime": "Playtime",
 }
-
-MEDALS = {1: "🥇", 2: "🥈", 3: "🥉"}
 
 
 def _number(value) -> int:
@@ -120,8 +118,8 @@ class PlayerStatsCog(commands.Cog):
         )
         week = current_week_start()
         embed = theme.embed(
-            title=f"⚔️ {name}",
-            description=f"This week: **{week}**",
+            title=f"Player stats · {name}",
+            description=f"Week {week}",
             config=self.bot.config,
         )
 
@@ -183,7 +181,7 @@ class PlayerStatsCog(commands.Cog):
     ) -> None:
         sort = category.value if category is not None else "kills"
         selected_period = period.value if period is not None else "week"
-        label, emoji = CATEGORIES.get(sort, CATEGORIES["kills"])
+        label = CATEGORIES.get(sort, "Kills")
         period_label = "This week" if selected_period == "week" else "All-time"
         week = current_week_start()
         await interaction.response.defer()
@@ -209,7 +207,6 @@ class PlayerStatsCog(commands.Cog):
 
         lines: list[str] = []
         for index, row in enumerate(rows, start=1):
-            medal = MEDALS.get(index, f"`#{index}`")
             name = str(row.get("player_name") or "?")
             if sort == "playtime":
                 value = f"{_playtime_text(_row_playtime(row))} played"
@@ -219,10 +216,10 @@ class PlayerStatsCog(commands.Cog):
                 value = f"K/D {_kd_text(row)} ({_number(row.get('kills')):,}/{_number(row.get('deaths')):,})"
             else:
                 value = f"{_number(row.get('kills')):,} kills"
-            lines.append(f"{medal} **{name}** — {value}")
+            lines.append(f"#{index} **{name}** — {value}")
 
         embed = theme.embed(
-            title=f"{emoji} Top 10 • {label} • {period_label}",
+            title=f"Top 10 · {label} · {period_label}",
             description="\n".join(lines)[:4000],
             config=self.bot.config,
         )

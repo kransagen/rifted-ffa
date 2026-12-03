@@ -38,6 +38,10 @@ def env(monkeypatch):
         "WEEKLY_REWARD_PLAYTIME_1",
         "WEEKLY_REWARD_PLAYTIME_2",
         "WEEKLY_REWARD_PLAYTIME_3",
+        "LINK_REMINDER_ENABLED",
+        "LINK_REMINDER_CHANNEL_ID",
+        "LINK_REMINDER_SECONDS",
+        "LINK_REMINDER_TEXT",
     ):
         monkeypatch.delenv(key, raising=False)
     return monkeypatch
@@ -142,3 +146,33 @@ def test_config_weekly_reward_channel_falls_back_to_leaderboard(env):
 
     env.setenv("WEEKLY_REWARD_CHANNEL_ID", "456")
     assert Config.load().weekly_reward_channel_id == 456
+
+
+def test_config_link_reminder_defaults(env):
+    config = Config.load()
+
+    assert config.link_reminder_enabled is True
+    assert config.link_reminder_channel_id is None
+    assert config.link_reminder_seconds == 3600
+    assert config.link_reminder_text == ""
+
+
+def test_config_link_reminder_falls_back_to_leaderboard(env):
+    env.setenv("LEADERBOARD_CHANNEL_ID", "123")
+    assert Config.load().link_reminder_channel_id == 123
+
+    env.setenv("LINK_REMINDER_CHANNEL_ID", "456")
+    assert Config.load().link_reminder_channel_id == 456
+
+
+def test_config_link_reminder_clamps_the_interval(env):
+    env.setenv("LINK_REMINDER_SECONDS", "10")
+    assert Config.load().link_reminder_seconds == 300
+
+    env.setenv("LINK_REMINDER_SECONDS", "1800")
+    assert Config.load().link_reminder_seconds == 1800
+
+
+def test_config_link_reminder_can_be_disabled(env):
+    env.setenv("LINK_REMINDER_ENABLED", "false")
+    assert Config.load().link_reminder_enabled is False

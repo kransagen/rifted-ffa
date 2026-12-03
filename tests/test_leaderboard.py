@@ -42,9 +42,11 @@ async def test_build_embed_contains_weekly_kills_and_playtime():
 
     embed = await cog.build_embed()
 
-    assert embed.title == "🏆 Weekly leaderboard"
-    assert "🥇 **Notch** — 10 kills" in embed.fields[0].value
-    assert "🥇 **Alex** — 2h 5m" in embed.fields[1].value
+    assert embed.title == "Weekly leaderboard"
+    assert "#1 **Notch** — 10 kills" in embed.fields[0].value
+    assert "#1 **Alex** — 2h 5m" in embed.fields[1].value
+    assert embed.fields[0].name == "Kills"
+    assert embed.fields[1].name == "Playtime"
     assert "updates every 10 min" in embed.footer.text
 
 

@@ -11,7 +11,6 @@ from ..services.stats import current_week_start
 
 log = logging.getLogger(__name__)
 
-MEDALS = {1: "🥇", 2: "🥈", 3: "🥉"}
 STATE_KEY = "leaderboard_message_id"
 
 
@@ -117,20 +116,20 @@ class LeaderboardCog(commands.Cog):
         )
 
         embed = theme.embed(
-            title="🏆 Weekly leaderboard",
+            title="Weekly leaderboard",
             description=(
-                f"Week **{week} – {week + timedelta(days=6)}** • "
-                "stats reset every Monday at 00:00 UTC."
+                f"Week {week} – {week + timedelta(days=6)}. "
+                "Stats reset every Monday at 00:00 UTC."
             ),
             config=self.bot.config,
         )
         embed.add_field(
-            name="⚔️ Kills",
+            name="Kills",
             value=self._lines(kills, "kills"),
             inline=False,
         )
         embed.add_field(
-            name="⏱️ Playtime",
+            name="Playtime",
             value=self._lines(playtime, "playtime"),
             inline=False,
         )
@@ -148,7 +147,6 @@ class LeaderboardCog(commands.Cog):
             return "No statistics recorded yet this week."
         lines: list[str] = []
         for index, row in enumerate(rows, start=1):
-            medal = MEDALS.get(index, f"`#{index}`")
             name = str(row.get("player_name") or "?")
             if category == "playtime":
                 value = _playtime(_number(row.get("playtime_minutes")))
@@ -156,8 +154,8 @@ class LeaderboardCog(commands.Cog):
                 value = f"K/D {_kd(row):.2f}"
             else:
                 value = f"{_number(row.get('kills')):,} kills"
-            lines.append(f"{medal} **{name}** — {value}")
-        return "\n".join(lines)[:4000]
+            lines.append(f"#{index} **{name}** — {value}")
+        return "\n".join(lines)[:1024]
 
     @update_loop.before_loop
     async def before_update(self) -> None:

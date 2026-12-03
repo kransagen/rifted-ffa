@@ -19,8 +19,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 CATEGORIES = ("kills", "playtime")
-LABELS = {"kills": ("⚔️ Kills", "kills"), "playtime": ("⏱️ Playtime", "minutes")}
-MEDALS = {1: "🥇", 2: "🥈", 3: "🥉"}
+LABELS = {"kills": "Kills", "playtime": "Playtime"}
 CHECK_SECONDS = 300
 
 
@@ -232,20 +231,18 @@ class WeeklyService:
             return
 
         embed = theme.embed(
-            title=f"🏆 Weekly results • {week} – {week + timedelta(days=6)}",
-            description="The weekly leaderboard has been reset. Rewards are being delivered.",
+            title=f"Weekly results · {week} – {week + timedelta(days=6)}",
+            description="The week has ended and rewards are being delivered.",
             config=self.config,
         )
         for category in CATEGORIES:
             rows = summary.get(category) or []
             if not rows:
                 continue
-            label, _ = LABELS[category]
             lines = []
             for index, row in enumerate(rows, start=1):
-                medal = MEDALS.get(index, f"`#{index}`")
-                lines.append(f"{medal} **{row['name']}** — {row['value']}")
-            embed.add_field(name=label, value="\n".join(lines), inline=False)
+                lines.append(f"#{index} **{row['name']}** — {row['value']}")
+            embed.add_field(name=LABELS[category], value="\n".join(lines), inline=False)
 
         try:
             await channel.send(embed=embed)
