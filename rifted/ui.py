@@ -392,6 +392,28 @@ def ticket_actions_view(ticket: dict[str, Any]) -> discord.ui.View:
     return view
 
 
+def ticket_close_request_embed(ticket: dict[str, Any], config: Config) -> discord.Embed:
+    number = ticket.get("ticket_number", "—")
+    return theme.info(
+        f"<@{ticket.get('user_id')}>, the staff team believes ticket **#{number}** can be closed.\n\n"
+        "If everything is resolved, please close it with `/ticket close` or the button below.",
+        title="Close requested",
+        config=config,
+    )
+
+
+def ticket_close_request_view(ticket: dict[str, Any]) -> discord.ui.View:
+    view = discord.ui.View(timeout=None)
+    view.add_item(
+        discord.ui.Button(
+            label="Close ticket",
+            style=discord.ButtonStyle.danger,
+            custom_id=f"ticket:close:{ticket['id']}",
+        )
+    )
+    return view
+
+
 def ticket_rating_embed(ticket: dict[str, Any], config: Config) -> discord.Embed:
     number = ticket.get("ticket_number", "—")
     return theme.embed(

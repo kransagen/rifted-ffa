@@ -55,6 +55,21 @@ def test_other_categories_have_their_own_message():
     assert "partnership" in partnerships.lower()
 
 
+def test_close_request_asks_the_owner_and_offers_a_close_button():
+    ticket = {"id": "ticket-id", "ticket_number": 7, "user_id": "42"}
+    config = SimpleNamespace(bot_name="RIFTED FFA", mc_address="play.example.net")
+
+    embed = ui.ticket_close_request_embed(ticket, config)
+    assert "<@42>" in embed.description
+    assert "#7" in embed.description
+    assert "/ticket close" in embed.description
+
+    view = ui.ticket_close_request_view(ticket)
+    button = view.children[0]
+    assert button.custom_id == "ticket:close:ticket-id"
+    assert button.label == "Close ticket"
+
+
 @pytest.mark.asyncio
 async def test_rate_ticket_stores_rating_once():
     service = make_service()

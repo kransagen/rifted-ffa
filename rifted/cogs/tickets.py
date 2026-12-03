@@ -207,6 +207,47 @@ class TicketCog(commands.Cog):
             embed=theme.success("Ticket panel posted.", config=self.bot.config), ephemeral=True
         )
 
+    @ticket_group.command(
+        name="requestclose",
+        description="Ask the ticket owner to close the ticket if it is resolved.",
+    )
+    @app_commands.guild_only()
+    async def requestclose(self, interaction: discord.Interaction) -> None:
+        if not self._is_staff(interaction):
+            await interaction.response.send_message(
+                embed=theme.error("Staff only.", config=self.bot.config), ephemeral=True
+            )
+            return
+        if not isinstance(interaction.channel, discord.TextChannel):
+            await interaction.response.send_message(
+                embed=theme.error("Use this inside a ticket channel.", config=self.bot.config),
+                ephemeral=True,
+            )
+            return
+        ticket = await self.bot.tickets.get_by_channel(interaction.channel.id)
+        if not ticket:
+            await interaction.response.send_message(
+                embed=theme.error("This channel is not a ticket.", config=self.bot.config),
+                ephemeral=True,
+            )
+            return
+        if str(ticket.get("status")) == "closed":
+            await interaction.response.send_message(
+                embed=theme.error("This ticket is already closed.", config=self.bot.config),
+                ephemeral=True,
+            )
+            return
+        await interaction.channel.send(
+            embed=ui.ticket_close_request_embed(ticket, self.bot.config),
+            view=ui.ticket_close_request_view(ticket),
+        )
+        await interaction.response.send_message(
+            embed=theme.success(
+                "The ticket owner has been asked to close the ticket.", config=self.bot.config
+            ),
+            ephemeral=True,
+        )
+
     @ticket_group.command(name="close", description="Close the ticket in the current channel.")
     @app_commands.guild_only()
     async def close(self, interaction: discord.Interaction) -> None:
