@@ -56,7 +56,7 @@ The bot configures its own Supabase schema. Add the **direct Postgres connection
 SUPABASE_DB_URL=postgresql://postgres:PASSWORD@db.xxxx.supabase.co:5432/postgres
 ```
 
-On every startup the bot connects to Postgres and creates or upgrades all tables (`discord_links`, `link_codes`, `reports`, `tickets`, `ticket_ratings`, `polls`, `poll_votes`, `punishments`, `role_sync_log`). The bundled schema is idempotent, so restarting the bot is safe. URL-encode special characters in the password and use the direct connection on port `5432`, not the transaction pooler.
+On every startup the bot connects to Postgres and creates or upgrades all tables (`discord_links`, `link_codes`, `reports`, `tickets`, `ticket_ratings`, `polls`, `poll_votes`, `punishments`, `punishment_audit_log`, `player_stats`, `player_stats_weekly`, `player_playtime`, `bot_state`, `weekly_periods`, `weekly_rewards`, `role_sync_log`). The bundled schema is idempotent, so restarting the bot is safe. URL-encode special characters in the password and use the direct connection on port `5432`, not the transaction pooler.
 
 You can also run the setup without starting the bot:
 
