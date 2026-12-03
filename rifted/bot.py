@@ -15,6 +15,7 @@ from .db import Supabase
 from .db_setup import ensure_database
 from .minecraft import MinecraftService
 from .rcon import RconClient
+from .services.audit import AuditService
 from .services.events import EventService
 from .services.linking import LinkingService
 from .services.luckperms import LuckPermsService
@@ -22,6 +23,7 @@ from .services.polls import PollService
 from .services.punishments import PunishmentService
 from .services.reports import ReportService
 from .services.staffchat import StaffChatService
+from .services.stats import StatsService
 from .services.tickets import TicketService
 
 log = logging.getLogger(__name__)
@@ -33,6 +35,7 @@ COGS = (
     "rifted.cogs.staffchat",
     "rifted.cogs.polls",
     "rifted.cogs.stats",
+    "rifted.cogs.playerstats",
     "rifted.cogs.admin",
     "rifted.cogs.punishments",
 )
@@ -71,6 +74,8 @@ class RiftedBot(commands.Bot):
         self.punishments: PunishmentService
         self.staffchat: StaffChatService
         self.events: EventService
+        self.stats: StatsService
+        self.audit: AuditService
         self.api: ApiServer
 
     @property
@@ -123,6 +128,8 @@ class RiftedBot(commands.Bot):
         self.reports = ReportService(self.config, self.db, self)
         self.tickets = TicketService(self.config, self.db, self)
         self.polls = PollService(self.config, self.db, self)
+        self.stats = StatsService(self.db)
+        self.audit = AuditService(self.config, self.db, self)
         self.punishments = PunishmentService(self.config, self.db, self, self.rcon)
         self.staffchat = StaffChatService(self.config, self)
         self.events = EventService(self.config, self)

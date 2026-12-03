@@ -303,6 +303,14 @@ class PunishmentService:
         elif type == "mute":
             await self._apply_mc_mute(punishment, reason)
         await self._notify(punishment)
+        await self._audit(
+            "create",
+            punishment,
+            actor=issued_by,
+            actor_discord_id=issued_by_discord_id,
+            source=source,
+            duration_seconds=duration_seconds,
+        )
 
         label = TYPE_LABELS[type][0]
         log.info(
@@ -349,6 +357,12 @@ class PunishmentService:
         elif str(punishment.get("type")) == "mute":
             await self._lift_mc_mute(str(punishment.get("target_mc_name") or ""))
         await self._notify_lifted(punishment, lifted_by)
+        await self._audit(
+            "lift",
+            punishment,
+            actor=lifted_by,
+            duration_seconds=self._duration_seconds(punishment),
+        )
         return punishment
 
     async def expire_due(self) -> int:
@@ -382,6 +396,13 @@ class PunishmentService:
             elif str(punishment.get("type")) == "mute":
                 await self._lift_mc_mute(str(punishment.get("target_mc_name") or ""))
             await self._notify_lifted(punishment, "expiry")
+            await self._audit(
+                "expire",
+                punishment,
+                actor="system",
+                source="system",
+                duration_seconds=self._duration_seconds(punishment),
+            )
             expired += 1
         if expired:
             log.info("Expired %s punishment(s)", expired)
@@ -536,6 +557,45 @@ class PunishmentService:
             await user.send(embed=e)
         except Exception:
             log.debug("Could not DM lifted punishment to %s", raw_user, exc_info=True)
+
+    async def _audit(
+        self,
+        action: str,
+        punishment: dict[str, Any],
+        *,
+        actor: str,
+        actor_discord_id: int | str | None = None,
+        source: str | None = None,
+        duration_seconds: int | None = None,
+    ) -> None:
+        audit = getattr(self.bot, "audit", None)
+        if audit is None:
+            return
+        try:
+            await audit.record(
+                action=action,
+                punishment_type=str(punishment.get("type") or "unknown"),
+                punishment_id=punishment.get("id"),
+                target_name=str(punishment.get("target_mc_name") or "?"),
+                target_discord_id=punishment.get("target_discord_id"),
+                target_mc_uuid=punishment.get("target_mc_uuid"),
+                reason=punishment.get("reason"),
+                duration_seconds=duration_seconds,
+                expires_at=punishment.get("expires_at"),
+                actor=actor,
+                actor_discord_id=actor_discord_id,
+                source=source or str(punishment.get("source") or "discord"),
+            )
+        except Exception:
+            log.debug("Could not write the punishment audit entry", exc_info=True)
+
+    @staticmethod
+    def _duration_seconds(punishment: dict[str, Any]) -> int | None:
+        expires = _dt(punishment.get("expires_at"))
+        created = _dt(punishment.get("created_at"))
+        if expires is None or created is None:
+            return None
+        return max(0, int((expires - created).total_seconds()))
 
     @staticmethod
     def _row_duration(punishment: dict[str, Any]) -> str:

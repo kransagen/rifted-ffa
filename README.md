@@ -11,6 +11,8 @@ Discord bot for the **RIFTED FFA** Minecraft server. It replaces the account lin
 - 🚨 **Reports** – guided report flow, statuses, archive and a private staff/reporter channel
 - 🎫 **Tickets** – seven categories, each with an optional dedicated Discord category, per-category instructions, staff application questions, private channels, claim, add member, plain-text `.txt` transcript, transcript DM and a 1–5 star rating
 - 🔨 **Bans & mutes** – `/ban`, `/mute`, `/unban`, `/unmute` and `/punishments`; bans get a Discord role and a custom in-game ban screen, mutes only block Minecraft chat
+- 📋 **Punishment audit** – every ban, mute, voice mute, freeze and their lifts or expiry are stored in `punishment_audit_log` and can be reviewed with `/audit`
+- ⚔️ **Player stats** – kills, deaths, K/D and leaderboards from `/stats` and `/top` on Discord and in game
 - ❄️ **Freeze** – `/freeze` keeps a suspected cheater in place during a screenshare; `/unfreeze` releases them
 - 📡 **Server stats** – `/status`, live player-count voice channels, presence, MOTD and ping
 - 🛡️ **Staff chat bridge** – Discord staff channel ↔ in-game staff chat
@@ -113,6 +115,8 @@ STAFF_ROLE_ID=...
 LINKED_ROLE_ID=...
 BAN_ROLE_ID=...
 REPORTS_CHANNEL_ID=...
+# Optional: every punishment audit entry is also posted here.
+AUDIT_LOG_CHANNEL_ID=
 TICKET_CATEGORY_ID=...
 TICKET_CATEGORY_IDS=...
 TICKET_TRANSCRIPTS_CHANNEL_ID=...
@@ -169,7 +173,11 @@ Mappings from `.env` (`MOD_ROLE_IDS`, `ROLE_MAPPINGS`) are still supported and a
 | `/mute <player> [duration] [reason]` | staff | Mute a player on the Minecraft server |
 | `/unban <player>` | staff | Lift an active ban |
 | `/unmute <player>` | staff | Lift an active mute |
-| `/punishments [player]` | staff | Active punishments or a player's history || `/poll create <question> [duration] [live]` | staff | Create a yes/no poll |
+| `/punishments [player]` | staff | Active punishments or a player's history |
+| `/audit [player] [action] [type]` | staff | Punishment audit log from Discord and Minecraft |
+| `/stats [player]` | everyone | Kills, deaths and K/D |
+| `/top [kills\|deaths\|kd]` | everyone | Player leaderboard |
+| `/poll create <question> [duration] [live]` | staff | Create a yes/no poll |
 | `/poll status` | everyone | Show the running poll |
 | `/poll stop` | staff | End the poll and post results |
 | `/poll cancel` | staff | Cancel the poll |
@@ -205,6 +213,18 @@ The bot exposes an authenticated HTTP API on `API_PORT`. Every `/api/plugin/*` r
 | `GET` | `/api/plugin/punishments/active` | Active mutes and bans |
 | `POST` | `/api/plugin/punishments` | Create a ban or mute from the game |
 | `POST` | `/api/plugin/punishments/lift` | Lift a ban or mute |
+| `POST` | `/api/plugin/stats` | Record a kill and a death from the game |
+| `GET` | `/api/plugin/stats?uuid=...` | Read one player's statistics |
+| `GET` | `/api/plugin/stats/top?sort=kills&limit=10` | Read the leaderboard (`kills`, `deaths`, `kd`) |
+| `POST` | `/api/plugin/audit` | Store a Minecraft punishment audit entry |
+
+## Player stats and audit log
+
+The plugin listens for `PlayerDeathEvent`. A player kill adds one kill to the killer and one death to the victim; environment deaths only add a death. Counters live in the `player_stats` table and K/D is a generated database column.
+
+`/stats [player]` shows kills, deaths and K/D. `/top [kills|deaths|kd]` shows the top 10. Without a player argument, `/stats` uses the caller's linked account.
+
+Every punishment change is appended to `punishment_audit_log` with the action (`create`, `lift`, `expire`), type, target, reason, duration, actor and source. Discord bans and mutes are written by the bot; voice mutes, freezes and common in-game punishment commands are sent by the plugin. Set `AUDIT_LOG_CHANNEL_ID` to mirror each entry into a Discord channel.
 
 ## Development
 

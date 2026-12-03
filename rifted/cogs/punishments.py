@@ -7,6 +7,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from .. import theme, ui
+from ..services.audit import ACTION_LABELS, TYPE_LABELS as AUDIT_TYPE_LABELS
 from ..services.punishments import (
     TYPE_LABELS,
     PunishmentError,
@@ -261,6 +262,83 @@ class PunishmentCog(commands.Cog):
         await interaction.followup.send(
             embed=theme.embed(
                 title=f"🛡️ Punishments{' • ' + player if player else ''}",
+                description="\n".join(lines)[:4000],
+                config=self.bot.config,
+            ),
+            ephemeral=True,
+        )
+
+    @app_commands.command(
+        name="audit", description="Show the punishment audit log."
+    )
+    @app_commands.guild_only()
+    @app_commands.default_permissions(moderate_members=True)
+    @app_commands.describe(
+        player="Optional Minecraft username",
+        action="Optional action filter",
+        type="Optional punishment type filter",
+    )
+    @app_commands.choices(
+        action=[
+            app_commands.Choice(name="Issued", value="create"),
+            app_commands.Choice(name="Lifted", value="lift"),
+            app_commands.Choice(name="Expired", value="expire"),
+        ],
+        type=[
+            app_commands.Choice(name="Ban", value="ban"),
+            app_commands.Choice(name="Mute", value="mute"),
+            app_commands.Choice(name="Voice mute", value="voicemute"),
+            app_commands.Choice(name="Freeze", value="freeze"),
+        ],
+    )
+    async def audit(
+        self,
+        interaction: discord.Interaction,
+        player: str | None = None,
+        action: app_commands.Choice[str] | None = None,
+        type: app_commands.Choice[str] | None = None,
+    ) -> None:
+        if not await self._staff_only(interaction):
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        rows = await self.bot.audit.history(
+            action=action.value if action is not None else None,
+            punishment_type=type.value if type is not None else None,
+            name=player,
+            limit=25,
+        )
+        if not rows:
+            await interaction.followup.send(
+                embed=theme.info(
+                    "No audit entries found for those filters.",
+                    title="Punishment audit",
+                    config=self.bot.config,
+                ),
+                ephemeral=True,
+            )
+            return
+
+        lines: list[str] = []
+        for row in rows:
+            action_key = str(row.get("action") or "update")
+            action_label, action_emoji, _color = ACTION_LABELS.get(
+                action_key, ("Updated", "✏️", theme.PURPLE_LIGHT)
+            )
+            type_key = str(row.get("punishment_type") or "unknown")
+            type_label, type_emoji = AUDIT_TYPE_LABELS.get(
+                type_key, (type_key.title(), "⚠️")
+            )
+            created = str(row.get("created_at") or "")
+            when = created[:19].replace("T", " ") if created else "—"
+            lines.append(
+                f"{action_emoji} **{action_label} {type_emoji} {type_label}** • "
+                f"`{row.get('target_mc_name', '?')}` • by {row.get('actor') or '—'}\n"
+                f"└ {str(row.get('reason') or 'No reason provided.')[:120]} • "
+                f"{row.get('source') or 'system'} • {when}"
+            )
+        await interaction.followup.send(
+            embed=theme.embed(
+                title=f"📋 Punishment audit{' • ' + player if player else ''}",
                 description="\n".join(lines)[:4000],
                 config=self.bot.config,
             ),

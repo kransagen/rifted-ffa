@@ -127,6 +127,7 @@ class Config:
     role_mappings: list[RoleMapping] = field(default_factory=list)
 
     reports_channel_id: int | None = None
+    audit_log_channel_id: int | None = None
     ticket_category_id: int | None = None
     ticket_category_ids: dict[str, int] = field(default_factory=dict)
     ticket_transcripts_channel_id: int | None = None
@@ -244,6 +245,7 @@ class Config:
             mod_group=mod_group,
             role_mappings=mappings,
             reports_channel_id=_int("REPORTS_CHANNEL_ID"),
+            audit_log_channel_id=_int("AUDIT_LOG_CHANNEL_ID"),
             ticket_category_id=_int("TICKET_CATEGORY_ID"),
             ticket_category_ids=ticket_category_ids,
             ticket_transcripts_channel_id=_int("TICKET_TRANSCRIPTS_CHANNEL_ID"),

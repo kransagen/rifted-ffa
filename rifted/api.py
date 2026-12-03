@@ -4,6 +4,7 @@ import asyncio
 import hmac
 import logging
 import time
+from datetime import datetime, timezone
 from typing import Any, TYPE_CHECKING
 
 import discord
@@ -74,6 +75,10 @@ class ApiServer:
         app.router.add_post(
             "/api/plugin/punishments/lift", self.plugin_punishment_lift
         )
+        app.router.add_post("/api/plugin/stats", self.plugin_stats_record)
+        app.router.add_get("/api/plugin/stats", self.plugin_stats_get)
+        app.router.add_get("/api/plugin/stats/top", self.plugin_stats_top)
+        app.router.add_post("/api/plugin/audit", self.plugin_audit)
         self.runner = web.AppRunner(app, access_log=None)
         await self.runner.setup()
         self.site = web.TCPSite(self.runner, self.config.api_host, self.config.api_port)
@@ -651,6 +656,179 @@ class ApiServer:
             }
         )
 
+    # ------------------------------------------------------------------ stats
+    async def plugin_stats_record(self, request: web.Request) -> web.Response:
+        data = await self._body(request)
+        if data is None:
+            return _error("Expected a JSON body.")
+
+        victim = data.get("victim") or {}
+        if not isinstance(victim, dict):
+            return _error("victim must be an object.")
+        victim_name = str(victim.get("name", "")).strip()
+        victim_uuid_raw = str(victim.get("uuid", "")).strip()
+        if not is_valid_username(victim_name):
+            return _error("Invalid victim name.")
+        if not victim_uuid_raw:
+            return _error("victim.uuid is required.")
+        try:
+            victim_uuid = normalize_uuid(victim_uuid_raw)
+        except ValueError:
+            return _error("Invalid victim UUID.")
+
+        killer_uuid = None
+        killer_name = None
+        killer = data.get("killer")
+        if isinstance(killer, dict) and killer:
+            killer_name = str(killer.get("name", "")).strip() or None
+            killer_uuid_raw = str(killer.get("uuid", "")).strip()
+            if killer_name and killer_uuid_raw:
+                if not is_valid_username(killer_name):
+                    return _error("Invalid killer name.")
+                try:
+                    killer_uuid = normalize_uuid(killer_uuid_raw)
+                except ValueError:
+                    return _error("Invalid killer UUID.")
+            else:
+                killer_name = None
+
+        try:
+            await self.bot.stats.record(
+                victim_uuid=victim_uuid,
+                victim_name=victim_name,
+                killer_uuid=killer_uuid,
+                killer_name=killer_name,
+            )
+        except Exception:
+            log.exception("Could not record Minecraft stats")
+            return _error("The statistics could not be saved.", 500)
+        return _json({"ok": True})
+
+    async def plugin_stats_get(self, request: web.Request) -> web.Response:
+        raw_uuid = request.query.get("uuid")
+        name = (request.query.get("name") or "").strip() or None
+        player_uuid = None
+        if raw_uuid:
+            try:
+                player_uuid = normalize_uuid(raw_uuid)
+            except ValueError:
+                return _error("Invalid Minecraft UUID.")
+        if not player_uuid and not name:
+            return _error("uuid or name is required.")
+
+        try:
+            row = await self.bot.stats.get(uuid=player_uuid, name=name)
+        except Exception:
+            log.exception("Could not read player stats")
+            return _error("Could not read the statistics.", 500)
+        if not row:
+            return _json({"ok": True, "found": False})
+        return _json({"ok": True, "found": True, "stats": self._stats_payload(row)})
+
+    async def plugin_stats_top(self, request: web.Request) -> web.Response:
+        sort = (request.query.get("sort") or "kills").strip().lower()
+        if sort not in {"kills", "deaths", "kd"}:
+            sort = "kills"
+        try:
+            limit = int(request.query.get("limit", "10"))
+        except ValueError:
+            limit = 10
+        try:
+            rows = await self.bot.stats.top(sort=sort, limit=limit)
+        except Exception:
+            log.exception("Could not read the stats leaderboard")
+            return _error("Could not read the leaderboard.", 500)
+        return _json(
+            {
+                "ok": True,
+                "sort": sort,
+                "players": [self._stats_payload(row) for row in rows],
+            }
+        )
+
+    @staticmethod
+    def _stats_payload(row: dict[str, Any]) -> dict[str, Any]:
+        kills = int(row.get("kills") or 0)
+        deaths = int(row.get("deaths") or 0)
+        raw_kd = row.get("kd")
+        try:
+            kd = float(raw_kd) if raw_kd is not None else None
+        except (TypeError, ValueError):
+            kd = None
+        if kd is None:
+            kd = round(kills / deaths, 2) if deaths else float(kills)
+        return {
+            "uuid": row.get("player_uuid"),
+            "name": row.get("player_name"),
+            "kills": kills,
+            "deaths": deaths,
+            "kd": round(kd, 2),
+        }
+
+    # ------------------------------------------------------------------ audit
+    async def plugin_audit(self, request: web.Request) -> web.Response:
+        data = await self._body(request)
+        if data is None:
+            return _error("Expected a JSON body.")
+
+        type_ = str(data.get("type") or data.get("punishment_type") or "").strip().lower()
+        action = str(data.get("action") or "").strip().lower()
+        if not type_ or not action:
+            return _error("type and action are required.")
+
+        target = data.get("target")
+        if isinstance(target, dict):
+            target_name = str(target.get("name", "")).strip()
+            target_uuid_raw = str(target.get("uuid", "")).strip()
+        else:
+            target_name = str(target or data.get("target_name") or "").strip()
+            target_uuid_raw = str(data.get("target_uuid") or "").strip()
+        if not target_name or len(target_name) > 32:
+            return _error("Invalid target name.")
+        target_uuid = None
+        if target_uuid_raw:
+            try:
+                target_uuid = normalize_uuid(target_uuid_raw)
+            except ValueError:
+                target_uuid = None
+
+        reason = str(data.get("reason") or "").strip()[:1000] or None
+        actor = str(data.get("actor") or "").strip()[:100] or None
+        source = str(data.get("source") or "minecraft").strip().lower()
+
+        expires_raw = data.get("expires_at")
+        expires_at = None
+        if isinstance(expires_raw, (int, float)) and expires_raw > 0:
+            expires_at = datetime.fromtimestamp(
+                expires_raw / 1000, tz=timezone.utc
+            ).isoformat()
+        elif isinstance(expires_raw, str) and expires_raw.strip():
+            expires_at = expires_raw.strip()
+
+        duration_seconds = data.get("duration_seconds")
+        try:
+            duration_seconds = (
+                int(duration_seconds) if duration_seconds is not None else None
+            )
+        except (TypeError, ValueError):
+            duration_seconds = None
+
+        try:
+            entry = await self.bot.audit.record(
+                action=action,
+                punishment_type=type_,
+                target_name=target_name,
+                target_mc_uuid=target_uuid,
+                reason=reason,
+                duration_seconds=duration_seconds,
+                expires_at=expires_at,
+                actor=actor,
+                source=source,
+            )
+        except Exception:
+            log.exception("Could not store a Minecraft audit entry")
+            return _error("The audit entry could not be saved.", 500)
+        return _json({"ok": True, "id": entry.get("id") if entry else None})
 
     async def _apply_link_roles(self, member: discord.Member, linked: dict[str, Any]) -> None:
         if self.config.linked_role_id:
