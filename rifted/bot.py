@@ -25,6 +25,7 @@ from .services.reports import ReportService
 from .services.staffchat import StaffChatService
 from .services.stats import StatsService
 from .services.tickets import TicketService
+from .services.weekly import WeeklyService
 
 log = logging.getLogger(__name__)
 
@@ -36,6 +37,7 @@ COGS = (
     "rifted.cogs.polls",
     "rifted.cogs.stats",
     "rifted.cogs.playerstats",
+    "rifted.cogs.leaderboard",
     "rifted.cogs.admin",
     "rifted.cogs.punishments",
 )
@@ -75,6 +77,7 @@ class RiftedBot(commands.Bot):
         self.staffchat: StaffChatService
         self.events: EventService
         self.stats: StatsService
+        self.weekly: WeeklyService
         self.audit: AuditService
         self.api: ApiServer
 
@@ -129,6 +132,7 @@ class RiftedBot(commands.Bot):
         self.tickets = TicketService(self.config, self.db, self)
         self.polls = PollService(self.config, self.db, self)
         self.stats = StatsService(self.db)
+        self.weekly = WeeklyService(self.config, self.db, self)
         self.audit = AuditService(self.config, self.db, self)
         self.punishments = PunishmentService(self.config, self.db, self, self.rcon)
         self.staffchat = StaffChatService(self.config, self)
@@ -175,6 +179,11 @@ class RiftedBot(commands.Bot):
             await self.punishments.start()
         except Exception:
             log.exception("Could not start the punishment expiry task")
+
+        try:
+            await self.weekly.start()
+        except Exception:
+            log.exception("Could not start the weekly statistics task")
 
         for warning in self.config.validate_for_features():
             log.warning("CONFIG: %s", warning)
@@ -225,6 +234,11 @@ class RiftedBot(commands.Bot):
                 await self.punishments.stop()
         except Exception:
             log.exception("Error while stopping the punishment service")
+        try:
+            if hasattr(self, "weekly"):
+                await self.weekly.stop()
+        except Exception:
+            log.exception("Error while stopping the weekly service")
         try:
             if hasattr(self, "api"):
                 await self.api.stop()

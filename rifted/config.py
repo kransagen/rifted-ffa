@@ -80,6 +80,20 @@ def _bool(name: str, default: bool = False) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "y", "on"}
 
 
+def _reward_commands() -> dict[str, dict[int, str]]:
+    """Read WEEKLY_REWARD_<CATEGORY>_<RANK> command templates from the environment."""
+    result: dict[str, dict[int, str]] = {}
+    for category in ("kills", "playtime"):
+        ranks: dict[int, str] = {}
+        for rank in range(1, 11):
+            command = _str(f"WEEKLY_REWARD_{category.upper()}_{rank}")
+            if command:
+                ranks[rank] = command
+        if ranks:
+            result[category] = ranks
+    return result
+
+
 def _color(name: str, default: int) -> int:
     raw = os.getenv(name, "").strip()
     if not raw:
@@ -134,6 +148,11 @@ class Config:
     stats_players_channel_id: int | None = None
     stats_status_channel_id: int | None = None
     stats_update_seconds: int = 300
+
+    leaderboard_channel_id: int | None = None
+    leaderboard_update_seconds: int = 600
+    weekly_reward_channel_id: int | None = None
+    weekly_reward_commands: dict[str, dict[int, str]] = field(default_factory=dict)
 
     staff_chat_channel_id: int | None = None
     polls_channel_id: int | None = None
@@ -252,6 +271,14 @@ class Config:
             stats_players_channel_id=_int("STATS_PLAYERS_CHANNEL_ID"),
             stats_status_channel_id=_int("STATS_STATUS_CHANNEL_ID"),
             stats_update_seconds=max(240, _int("STATS_UPDATE_SECONDS", 300) or 300),
+            leaderboard_channel_id=_int("LEADERBOARD_CHANNEL_ID"),
+            leaderboard_update_seconds=max(
+                60, _int("LEADERBOARD_UPDATE_SECONDS", 600) or 600
+            ),
+            weekly_reward_channel_id=(
+                _int("WEEKLY_REWARD_CHANNEL_ID") or _int("LEADERBOARD_CHANNEL_ID")
+            ),
+            weekly_reward_commands=_reward_commands(),
             staff_chat_channel_id=_int("STAFF_CHAT_CHANNEL_ID"),
             polls_channel_id=_int("POLLS_CHANNEL_ID"),
             giveaway_channel_id=_int("GIVEAWAY_CHANNEL_ID"),
@@ -315,6 +342,10 @@ class Config:
             warnings.append("POLLS_CHANNEL_ID is not set - polls will run in game without Discord messages.")
         if self.giveaway_channel_id is None and self.polls_channel_id is None and self.staff_chat_channel_id is None:
             warnings.append("GIVEAWAY_CHANNEL_ID is not set - giveaway results will not reach Discord.")
+        if self.leaderboard_channel_id is None:
+            warnings.append("LEADERBOARD_CHANNEL_ID is not set - the auto-updating leaderboard is disabled.")
+        if self.weekly_reward_commands and not self.rcon_enabled:
+            warnings.append("Weekly rewards are configured but RCON_ENABLED is false - they cannot be delivered.")
         return warnings
 
     def init_dirs(self) -> None:

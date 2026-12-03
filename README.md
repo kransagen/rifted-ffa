@@ -13,6 +13,8 @@ Discord bot for the **RIFTED FFA** Minecraft server. It replaces the account lin
 - 🔨 **Bans & mutes** – `/ban`, `/mute`, `/unban`, `/unmute` and `/punishments`; bans get a Discord role and a custom in-game ban screen, mutes only block Minecraft chat
 - 📋 **Punishment audit** – every ban, mute, voice mute, freeze and their lifts or expiry are stored in `punishment_audit_log` and can be reviewed with `/audit`
 - ⚔️ **Player stats** – kills, deaths, K/D and leaderboards from `/stats` and `/top` on Discord and in game
+- 🏆 **Weekly stats and rewards** – all-time stats stay, weekly kills/playtime reset every Monday at 00:00 UTC, top players receive configurable RCON rewards
+- 📈 **Auto-updating leaderboard** – one Discord message in a configured channel, edited automatically with the weekly kills and playtime top 10
 - ❄️ **Freeze** – `/freeze` keeps a suspected cheater in place during a screenshare; `/unfreeze` releases them
 - 📡 **Server stats** – `/status`, live player-count voice channels, presence, MOTD and ping
 - 🛡️ **Staff chat bridge** – Discord staff channel ↔ in-game staff chat
@@ -128,7 +130,21 @@ DEFAULT_MUTE_SECONDS=3600
 DEFAULT_BAN_SECONDS=0
 PUNISHMENT_CHECK_SECONDS=60
 
-API_HOST=0.0.0.0
+# Auto-updating weekly leaderboard (one message edited in place).
+LEADERBOARD_CHANNEL_ID=
+LEADERBOARD_UPDATE_SECONDS=600
+# Weekly winner announcement. Falls back to LEADERBOARD_CHANNEL_ID.
+WEEKLY_REWARD_CHANNEL_ID=
+# RCON commands per category and rank. Placeholders: %player%, %uuid%,
+# %value%, %rank%, %category%, %week%, %hours%, %minutes%.
+WEEKLY_REWARD_KILLS_1=give %player% diamond 16
+WEEKLY_REWARD_KILLS_2=give %player% diamond 8
+WEEKLY_REWARD_KILLS_3=give %player% diamond 4
+WEEKLY_REWARD_PLAYTIME_1=give %player% diamond 16
+WEEKLY_REWARD_PLAYTIME_2=give %player% diamond 8
+WEEKLY_REWARD_PLAYTIME_3=give %player% diamond 4
+
+API_HOST=127.0.0.1
 API_PORT=8080
 API_KEY=a-long-random-secret
 ```
@@ -175,8 +191,8 @@ Mappings from `.env` (`MOD_ROLE_IDS`, `ROLE_MAPPINGS`) are still supported and a
 | `/unmute <player>` | staff | Lift an active mute |
 | `/punishments [player]` | staff | Active punishments or a player's history |
 | `/audit [player] [action] [type]` | staff | Punishment audit log from Discord and Minecraft |
-| `/stats [player]` | everyone | Kills, deaths and K/D |
-| `/top [kills\|deaths\|kd]` | everyone | Player leaderboard |
+| `/stats [player]` | everyone | Kills, deaths, playtime and K/D (all-time + this week) |
+| `/top [kills\|deaths\|kd\|playtime] [week\|all]` | everyone | Weekly or all-time player leaderboard |
 | `/poll create <question> [duration] [live]` | staff | Create a yes/no poll |
 | `/poll status` | everyone | Show the running poll |
 | `/poll stop` | staff | End the poll and post results |
@@ -214,15 +230,22 @@ The bot exposes an authenticated HTTP API on `API_PORT`. Every `/api/plugin/*` r
 | `POST` | `/api/plugin/punishments` | Create a ban or mute from the game |
 | `POST` | `/api/plugin/punishments/lift` | Lift a ban or mute |
 | `POST` | `/api/plugin/stats` | Record a kill and a death from the game |
-| `GET` | `/api/plugin/stats?uuid=...` | Read one player's statistics |
-| `GET` | `/api/plugin/stats/top?sort=kills&limit=10` | Read the leaderboard (`kills`, `deaths`, `kd`) |
+| `GET` | `/api/plugin/stats?uuid=...` | Read one player's all-time, weekly and playtime statistics |
+| `GET` | `/api/plugin/stats/top?sort=kills&period=week&limit=10` | Read the leaderboard (`kills`, `deaths`, `kd`, `playtime`; `period=week\|all`) |
+| `POST` | `/api/plugin/playtime` | Report a player's total playtime for the weekly leaderboard |
 | `POST` | `/api/plugin/audit` | Store a Minecraft punishment audit entry |
 
 ## Player stats and audit log
 
-The plugin listens for `PlayerDeathEvent`. A player kill adds one kill to the killer and one death to the victim; environment deaths only add a death. Counters live in the `player_stats` table and K/D is a generated database column.
+The plugin listens for `PlayerDeathEvent`. A player kill adds one kill to the killer and one death to the victim; environment deaths only add a death. All-time counters live in `player_stats`; the same event also updates the current ISO week in `player_stats_weekly`, so the weekly reset never deletes all-time stats. K/D is a generated database column.
 
-`/stats [player]` shows kills, deaths and K/D. `/top [kills|deaths|kd]` shows the top 10. Without a player argument, `/stats` uses the caller's linked account.
+The plugin reports the vanilla `PLAY_ONE_MINUTE` statistic on join, on quit and every `playtime.report-seconds` seconds. The bot stores the last total in `player_playtime` and adds only the difference to the current week, so a restart cannot lose or duplicate playtime.
+
+`/stats [player]` shows all-time and weekly kills, deaths, K/D and playtime. `/top [kills|deaths|kd|playtime] [week|all]` shows the top 10; the default is the current week. Without a player argument, `/stats` uses the caller's linked account.
+
+Every Monday at 00:00 UTC the bot finalises the previous week, queues the configured `WEEKLY_REWARD_*` RCON commands and posts a short summary. Rewards for offline winners stay in `weekly_rewards` and are delivered automatically when the player next joins.
+
+Set `LEADERBOARD_CHANNEL_ID` to keep one Discord message updated with the weekly kills and playtime top 10. The message id is stored in `bot_state`, so the bot edits the same message after a restart.
 
 Every punishment change is appended to `punishment_audit_log` with the action (`create`, `lift`, `expire`), type, target, reason, duration, actor and source. Discord bans and mutes are written by the bot; voice mutes, freezes and common in-game punishment commands are sent by the plugin. Set `AUDIT_LOG_CHANNEL_ID` to mirror each entry into a Discord channel.
 

@@ -29,6 +29,15 @@ def env(monkeypatch):
         "REPORTS_CHANNEL_ID",
         "TICKET_CATEGORY_ID",
         "TICKET_CATEGORY_IDS",
+        "LEADERBOARD_CHANNEL_ID",
+        "LEADERBOARD_UPDATE_SECONDS",
+        "WEEKLY_REWARD_CHANNEL_ID",
+        "WEEKLY_REWARD_KILLS_1",
+        "WEEKLY_REWARD_KILLS_2",
+        "WEEKLY_REWARD_KILLS_3",
+        "WEEKLY_REWARD_PLAYTIME_1",
+        "WEEKLY_REWARD_PLAYTIME_2",
+        "WEEKLY_REWARD_PLAYTIME_3",
     ):
         monkeypatch.delenv(key, raising=False)
     return monkeypatch
@@ -106,3 +115,30 @@ def test_config_rejects_invalid_ticket_category_ids(env):
     env.setenv("TICKET_CATEGORY_IDS", "general=111")
     with pytest.raises(ConfigError):
         Config.load()
+
+
+def test_config_leaderboard_defaults(env):
+    config = Config.load()
+    assert config.leaderboard_channel_id is None
+    assert config.leaderboard_update_seconds == 600
+    assert config.weekly_reward_commands == {}
+
+
+def test_config_parses_weekly_reward_commands(env):
+    env.setenv("WEEKLY_REWARD_KILLS_1", "give %player% diamond 16")
+    env.setenv("WEEKLY_REWARD_PLAYTIME_2", "give %player% emerald 4")
+
+    config = Config.load()
+
+    assert config.weekly_reward_commands == {
+        "kills": {1: "give %player% diamond 16"},
+        "playtime": {2: "give %player% emerald 4"},
+    }
+
+
+def test_config_weekly_reward_channel_falls_back_to_leaderboard(env):
+    env.setenv("LEADERBOARD_CHANNEL_ID", "123")
+    assert Config.load().weekly_reward_channel_id == 123
+
+    env.setenv("WEEKLY_REWARD_CHANNEL_ID", "456")
+    assert Config.load().weekly_reward_channel_id == 456

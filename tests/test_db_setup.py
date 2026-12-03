@@ -15,6 +15,12 @@ EXPECTED_TABLES = (
     "poll_votes",
     "role_mappings",
     "role_sync_log",
+    "player_stats",
+    "player_stats_weekly",
+    "player_playtime",
+    "bot_state",
+    "weekly_periods",
+    "weekly_rewards",
 )
 
 

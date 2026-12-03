@@ -18,6 +18,7 @@ from .services.polls import PollError, parse_duration
 from .services.punishments import PunishmentError
 from .services.punishments import parse_duration as parse_punishment_duration
 from .services.reports import ReportError
+from .services.stats import current_week_start
 
 if TYPE_CHECKING:
     from .bot import RiftedBot
@@ -85,6 +86,7 @@ class ApiServer:
         app.router.add_post("/api/plugin/stats", self.plugin_stats_record)
         app.router.add_get("/api/plugin/stats", self.plugin_stats_get)
         app.router.add_get("/api/plugin/stats/top", self.plugin_stats_top)
+        app.router.add_post("/api/plugin/playtime", self.plugin_playtime)
         app.router.add_post("/api/plugin/audit", self.plugin_audit)
         self.runner = web.AppRunner(app, access_log=None)
         await self.runner.setup()
@@ -752,25 +754,60 @@ class ApiServer:
         if not player_uuid and not name:
             return _error("uuid or name is required.")
 
+        week = current_week_start()
         try:
             row = await self.bot.stats.get(uuid=player_uuid, name=name)
+            weekly = await self.bot.stats.get(
+                uuid=player_uuid, name=name, weekly=True, week_of=week
+            )
+            playtime = await self.bot.stats.get_playtime(
+                uuid=player_uuid, name=name
+            )
         except Exception:
             log.exception("Could not read player stats")
             return _error("Could not read the statistics.", 500)
-        if not row:
-            return _json({"ok": True, "found": False})
-        return _json({"ok": True, "found": True, "stats": self._stats_payload(row)})
+        if not row and not weekly and not playtime:
+            return _json({"ok": True, "found": False, "week_start": str(week)})
+        return _json(
+            {
+                "ok": True,
+                "found": True,
+                "week_start": str(week),
+                "stats": self._stats_payload(row) if row else None,
+                "weekly": self._stats_payload(weekly) if weekly else None,
+                "playtime": (
+                    {
+                        "minutes": self._playtime_minutes(playtime),
+                        "total_minutes": self._playtime_minutes(playtime),
+                    }
+                    if playtime
+                    else None
+                ),
+            }
+        )
 
     async def plugin_stats_top(self, request: web.Request) -> web.Response:
         sort = (request.query.get("sort") or "kills").strip().lower()
-        if sort not in {"kills", "deaths", "kd"}:
+        if sort not in {"kills", "deaths", "kd", "playtime"}:
             sort = "kills"
+        period = (request.query.get("period") or "all").strip().lower()
+        if period not in {"week", "all"}:
+            period = "all"
         try:
             limit = int(request.query.get("limit", "10"))
         except ValueError:
             limit = 10
+        week = current_week_start()
         try:
-            rows = await self.bot.stats.top(sort=sort, limit=limit)
+            if sort == "playtime" and period == "all":
+                rows = await self.bot.stats.playtime_top(limit=limit)
+            else:
+                rows = await self.bot.stats.top(
+                    sort=sort,
+                    limit=limit,
+                    weekly=period == "week",
+                    week_of=week,
+                )
         except Exception:
             log.exception("Could not read the stats leaderboard")
             return _error("Could not read the leaderboard.", 500)
@@ -778,9 +815,57 @@ class ApiServer:
             {
                 "ok": True,
                 "sort": sort,
+                "period": period,
+                "week_start": str(week),
                 "players": [self._stats_payload(row) for row in rows],
             }
         )
+
+    async def plugin_playtime(self, request: web.Request) -> web.Response:
+        data = await self._body(request)
+        if data is None:
+            return _error("Expected a JSON body.")
+
+        name = str(data.get("name", "")).strip()
+        raw_uuid = str(data.get("uuid", "")).strip()
+        if not is_valid_username(name):
+            return _error("Invalid player name.")
+        if not raw_uuid:
+            return _error("uuid is required.")
+        try:
+            player_uuid = normalize_uuid(raw_uuid)
+        except ValueError:
+            return _error("Invalid Minecraft UUID.")
+        try:
+            total_minutes = int(data.get("total_minutes", 0))
+        except (TypeError, ValueError):
+            return _error("total_minutes must be an integer.")
+        total_minutes = max(0, total_minutes)
+
+        try:
+            delta = await self.bot.stats.record_playtime(
+                uuid=player_uuid, name=name, total_minutes=total_minutes
+            )
+        except Exception:
+            log.exception("Could not record Minecraft playtime")
+            return _error("The playtime could not be saved.", 500)
+
+        weekly = getattr(self.bot, "weekly", None)
+        if weekly is not None:
+            try:
+                await weekly.deliver_for(player_uuid)
+            except Exception:
+                log.debug("Could not deliver pending rewards", exc_info=True)
+        return _json({"ok": True, "delta": delta})
+
+    @staticmethod
+    def _playtime_minutes(row: dict[str, Any] | None) -> int:
+        if not row:
+            return 0
+        try:
+            return int(row.get("playtime_minutes") or row.get("total_minutes") or 0)
+        except (TypeError, ValueError):
+            return 0
 
     @staticmethod
     def _stats_payload(row: dict[str, Any]) -> dict[str, Any]:
@@ -799,6 +884,7 @@ class ApiServer:
             "kills": kills,
             "deaths": deaths,
             "kd": round(kd, 2),
+            "playtime_minutes": ApiServer._playtime_minutes(row),
         }
 
     # ------------------------------------------------------------------ audit

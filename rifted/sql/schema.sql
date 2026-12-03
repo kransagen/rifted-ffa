@@ -331,7 +331,8 @@ create index if not exists player_stats_kd_idx on public.player_stats (kd desc);
 create index if not exists player_stats_name_idx on public.player_stats (lower(player_name));
 
 -- Records a kill and a death in one transaction. A null/blank killer (or a
--- suicide) only adds a death, so environment deaths are counted too.
+-- suicide) only adds a death, so environment deaths are counted too. The same
+-- counters are mirrored into the current ISO week for the weekly leaderboard.
 create or replace function public.record_player_stats(
     p_killer_uuid text,
     p_killer_name text,
@@ -343,6 +344,7 @@ as $$
 declare
     victim text := nullif(p_victim_uuid, '');
     killer text := nullif(p_killer_uuid, '');
+    week_start date := (date_trunc('week', now() at time zone 'utc'))::date;
 begin
     if victim is null then
         return;
@@ -355,6 +357,14 @@ begin
             set kills = public.player_stats.kills + 1,
                 player_name = excluded.player_name,
                 updated_at = now();
+
+        insert into public.player_stats_weekly
+            (week_start, player_uuid, player_name, kills, deaths)
+        values (week_start, killer, coalesce(nullif(p_killer_name, ''), '?'), 1, 0)
+        on conflict (week_start, player_uuid) do update
+            set kills = public.player_stats_weekly.kills + 1,
+                player_name = excluded.player_name,
+                updated_at = now();
     end if;
 
     insert into public.player_stats (player_uuid, player_name, kills, deaths)
@@ -363,8 +373,147 @@ begin
         set deaths = public.player_stats.deaths + 1,
             player_name = excluded.player_name,
             updated_at = now();
+
+    insert into public.player_stats_weekly
+        (week_start, player_uuid, player_name, kills, deaths)
+    values (week_start, victim, coalesce(nullif(p_victim_name, ''), '?'), 0, 1)
+    on conflict (week_start, player_uuid) do update
+        set deaths = public.player_stats_weekly.deaths + 1,
+            player_name = excluded.player_name,
+            updated_at = now();
 end;
 $$;
+
+
+-- Weekly counters. A new row is created automatically every Monday (ISO week)
+-- by record_player_stats / record_player_playtime, so "resetting" the weekly
+-- leaderboard never touches the all-time player_stats table.
+create table if not exists public.player_stats_weekly (
+    week_start date not null,
+    player_uuid text not null,
+    player_name text not null,
+    kills bigint not null default 0,
+    deaths bigint not null default 0,
+    playtime_minutes bigint not null default 0,
+    kd numeric generated always as (
+        case
+            when deaths = 0 then kills::numeric
+            else round(kills::numeric / deaths, 2)
+        end
+    ) stored,
+    updated_at timestamptz not null default now(),
+    primary key (week_start, player_uuid)
+);
+
+create index if not exists player_stats_weekly_kills_idx
+    on public.player_stats_weekly (week_start, kills desc);
+create index if not exists player_stats_weekly_deaths_idx
+    on public.player_stats_weekly (week_start, deaths desc);
+create index if not exists player_stats_weekly_kd_idx
+    on public.player_stats_weekly (week_start, kd desc);
+create index if not exists player_stats_weekly_playtime_idx
+    on public.player_stats_weekly (week_start, playtime_minutes desc);
+create index if not exists player_stats_weekly_name_idx
+    on public.player_stats_weekly (week_start, lower(player_name));
+
+-- Last total playtime reported by the plugin. The difference between two
+-- reports is added to the current week, so a server restart or a late report
+-- cannot lose or duplicate playtime.
+create table if not exists public.player_playtime (
+    player_uuid text primary key,
+    player_name text not null,
+    total_minutes bigint not null default 0,
+    updated_at timestamptz not null default now()
+);
+
+create or replace function public.record_player_playtime(
+    p_uuid text,
+    p_name text,
+    p_total_minutes bigint
+) returns bigint
+language plpgsql
+as $$
+declare
+    previous bigint;
+    delta bigint;
+    week_start date := (date_trunc('week', now() at time zone 'utc'))::date;
+    safe_name text := coalesce(nullif(p_name, ''), '?');
+begin
+    if nullif(p_uuid, '') is null then
+        return 0;
+    end if;
+
+    -- Lock the existing row so two quick reports cannot calculate the same
+    -- delta twice. The first report only establishes a baseline (delta = 0).
+    select total_minutes into previous
+    from public.player_playtime
+    where player_uuid = p_uuid
+    for update;
+
+    if previous is null then
+        -- First report only establishes the baseline; otherwise a player with
+        -- years of vanilla playtime would dump all of it into one week.
+        delta := 0;
+    else
+        delta := greatest(0, coalesce(p_total_minutes, 0) - previous);
+    end if;
+
+    insert into public.player_playtime (player_uuid, player_name, total_minutes)
+    values (p_uuid, safe_name, greatest(0, coalesce(p_total_minutes, 0)))
+    on conflict (player_uuid) do update
+        set player_name = excluded.player_name,
+            total_minutes = greatest(public.player_playtime.total_minutes, excluded.total_minutes),
+            updated_at = now();
+
+    if delta > 0 then
+        insert into public.player_stats_weekly
+            (week_start, player_uuid, player_name, playtime_minutes)
+        values (week_start, p_uuid, safe_name, delta)
+        on conflict (week_start, player_uuid) do update
+            set playtime_minutes = public.player_stats_weekly.playtime_minutes + delta,
+                player_name = excluded.player_name,
+                updated_at = now();
+    end if;
+
+    return delta;
+end;
+$$;
+
+-- Small key/value store for bot state such as the leaderboard message id.
+create table if not exists public.bot_state (
+    key text primary key,
+    value jsonb not null default '{}'::jsonb,
+    updated_at timestamptz not null default now()
+);
+
+-- One row per finished week. The unique key makes weekly finalisation
+-- idempotent even when the bot restarts in the middle of the job.
+create table if not exists public.weekly_periods (
+    week_start date primary key,
+    finalized_at timestamptz not null default now(),
+    summary jsonb not null default '{}'::jsonb
+);
+
+-- Reward queue. Rewards are inserted when a week is finalised and marked as
+-- delivered once the player is online and the RCON command succeeds.
+create table if not exists public.weekly_rewards (
+    id bigint generated by default as identity primary key,
+    week_start date not null,
+    category text not null,
+    rank int not null,
+    player_uuid text not null,
+    player_name text not null,
+    command text not null,
+    delivered boolean not null default false,
+    delivered_at timestamptz,
+    created_at timestamptz not null default now(),
+    unique (week_start, category, rank)
+);
+
+create index if not exists weekly_rewards_pending_idx
+    on public.weekly_rewards (delivered, created_at);
+create index if not exists weekly_rewards_player_idx
+    on public.weekly_rewards (player_uuid);
 
 
 -- ---------------------------------------------------------------- punishment audit
@@ -472,6 +621,12 @@ alter table public.ticket_ratings enable row level security;
 alter table public.punishments enable row level security;
 alter table public.role_mappings enable row level security;
 alter table public.role_sync_log enable row level security;
+alter table public.player_stats enable row level security;
+alter table public.player_stats_weekly enable row level security;
+alter table public.player_playtime enable row level security;
+alter table public.bot_state enable row level security;
+alter table public.weekly_periods enable row level security;
+alter table public.weekly_rewards enable row level security;
 
 -- No policies on purpose: only the service_role key (bot) can read/write.
 -- Never ship the service_role key to the Minecraft plugin or a browser.
