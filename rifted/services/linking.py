@@ -4,7 +4,7 @@ import logging
 import secrets
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from ..config import Config
@@ -95,7 +95,7 @@ class LinkingService:
         # Remove stale codes for this user.
         await self.db.delete("link_codes", {"discord_id": f"eq.{discord_id}"})
 
-        expires_at = datetime.now(timezone.utc) + timedelta(
+        expires_at = datetime.now(UTC) + timedelta(
             seconds=self.config.link_code_ttl_seconds
         )
         for _ in range(5):
@@ -128,7 +128,7 @@ class LinkingService:
             raise LinkError("Invalid or expired link code. Run `/link` in Discord to get a new one.")
 
         expires_at = datetime.fromisoformat(row["expires_at"].replace("Z", "+00:00"))
-        if expires_at < datetime.now(timezone.utc) or row.get("consumed"):
+        if expires_at < datetime.now(UTC) or row.get("consumed"):
             await self.db.delete("link_codes", {"code": f"eq.{code}"})
             raise LinkError("That link code has expired. Run `/link` in Discord to get a new one.")
 
@@ -226,6 +226,6 @@ class LinkingService:
         return row
 
     async def cleanup_expired_codes(self) -> int:
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         removed = await self.db.delete("link_codes", {"expires_at": f"lt.{now}"})
         return len(removed)

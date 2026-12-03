@@ -231,12 +231,12 @@ Every punishment change is appended to `punishment_audit_log` with the action (`
 ```bash
 .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/pytest -q
-.venv/bin/ruff check --select F,E9 rifted tests run.py
+.venv/bin/ruff check --select F,E,W,I,B,UP rifted tests run.py
 ```
 
 ## Security
 
 - `SUPABASE_SERVICE_KEY` belongs only in the bot environment.
 - `API_KEY` must be a long random value (`openssl rand -hex 32`).
-- Binding the API to `0.0.0.0` exposes the port; use a firewall or reverse proxy with TLS outside a trusted network.
+- The API binds to `127.0.0.1` by default, so the plugin must run on the same machine. Only set `API_HOST=0.0.0.0` when the plugin runs elsewhere, and then protect the port with a firewall or a reverse proxy with TLS. Invalid API keys are rate limited per IP.
 - Supabase RLS is enabled and has no public policies.

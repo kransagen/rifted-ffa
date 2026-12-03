@@ -164,7 +164,10 @@ class AddMemberView(discord.ui.View):
         except discord.HTTPException:
             log.exception("Could not add member to ticket channel")
             await interaction.response.send_message(
-                embed=theme.error("Could not add that member. Check my Manage Channels permission.", config=self.bot.config),
+                embed=theme.error(
+                    "Could not add that member. Check my Manage Channels permission.",
+                    config=self.bot.config,
+                ),
                 ephemeral=True,
             )
             return

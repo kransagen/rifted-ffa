@@ -20,7 +20,7 @@ _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 class StaffChatService:
     """Two-way bridge between the Discord staff channel and the game."""
 
-    def __init__(self, config: Config, bot: "RiftedBot"):
+    def __init__(self, config: Config, bot: RiftedBot):
         self.config = config
         self.bot = bot
 

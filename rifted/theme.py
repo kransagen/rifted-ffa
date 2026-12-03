@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import discord
 
@@ -47,7 +47,7 @@ def embed(
 ) -> discord.Embed:
     e = discord.Embed(title=title, description=description, color=color)
     if timestamp:
-        e.timestamp = datetime.now(timezone.utc)
+        e.timestamp = datetime.now(UTC)
     e.set_footer(text=footer(config))
     return e
 
@@ -72,7 +72,7 @@ def ts(value: datetime | None) -> str:
     if value is None:
         return "—"
     if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
+        value = value.replace(tzinfo=UTC)
     return f"<t:{int(value.timestamp())}:f>"
 
 
@@ -80,9 +80,9 @@ def ts_relative(value: datetime | None) -> str:
     if value is None:
         return "—"
     if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
+        value = value.replace(tzinfo=UTC)
     return f"<t:{int(value.timestamp())}:R>"
 
 
 def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -94,7 +94,7 @@ async def test_create_mute_stores_expiry_and_links_account():
     assert row["target_mc_name"] == "Notch"
     assert row["target_discord_id"] == "42"
     expires = datetime.fromisoformat(row["expires_at"])
-    assert expires > datetime.now(timezone.utc) + timedelta(minutes=59)
+    assert expires > datetime.now(UTC) + timedelta(minutes=59)
 
 
 @pytest.mark.asyncio
@@ -153,7 +153,7 @@ async def test_create_ban_uses_plugin_ban_command_with_expiry():
     service.config.rcon_password = "secret"
     service.rcon.command.return_value = "ok"
     service.db.select_one.return_value = None
-    expires = datetime.now(timezone.utc) + timedelta(days=1)
+    expires = datetime.now(UTC) + timedelta(days=1)
     service.db.insert.return_value = [
         {
             "id": "ban-id",
@@ -216,7 +216,7 @@ async def test_create_mute_uses_plugin_mute_command_with_expiry():
     service.config.rcon_password = "secret"
     service.rcon.command.return_value = "ok"
     service.db.select_one.return_value = None
-    expires = datetime.now(timezone.utc) + timedelta(hours=1)
+    expires = datetime.now(UTC) + timedelta(hours=1)
     service.db.insert.return_value = [
         {
             "id": "mute-id",
@@ -269,4 +269,87 @@ async def test_lift_mute_clears_plugin_cache():
 
     commands = [call.args[0] for call in service.rcon.command.await_args_list]
     assert "riftedunmute Notch" in commands
+
+
+@pytest.mark.asyncio
+async def test_create_rejects_invalid_username_before_database_and_rcon():
+    service = make_service()
+    service.config.rcon_enabled = True
+    service.config.rcon_password = "secret"
+    service.bot.linking.get_link_by_name.return_value = None
+
+    with pytest.raises(PunishmentError, match="valid Minecraft username"):
+        await service.create(
+            type="ban",
+            target_name="Evil Player",
+            reason="Cheating",
+            duration_seconds=None,
+            issued_by="Staff",
+        )
+
+    service.db.insert.assert_not_awaited()
+    service.rcon.command.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_create_accepts_valid_name_from_a_linked_account():
+    service = make_service()
+    service.config.rcon_enabled = True
+    service.config.rcon_password = "secret"
+    service.rcon.command.return_value = "ok"
+    service.bot.linking.get_link_by_name.return_value = {
+        "discord_id": "42",
+        "minecraft_uuid": "069a79f4-44e9-4726-a5be-fca90e38aaf5",
+        "minecraft_name": "Notch",
+    }
+    service.db.select_one.return_value = None
+    service.db.insert.return_value = [
+        {
+            "id": "mute-id",
+            "type": "mute",
+            "target_discord_id": "42",
+            "target_mc_uuid": "069a79f4-44e9-4726-a5be-fca90e38aaf5",
+            "target_mc_name": "Notch",
+            "reason": "Spam",
+            "active": True,
+        }
+    ]
+
+    await service.create(
+        type="mute",
+        target_name="Evil Player",
+        reason="Spam",
+        duration_seconds=3600,
+        issued_by="Staff",
+    )
+
+    commands = [call.args[0] for call in service.rcon.command.await_args_list]
+    assert any(command.startswith("riftedmute Notch ") for command in commands)
+    assert all("Evil" not in command for command in commands)
+
+
+@pytest.mark.parametrize(
+    "bad_name",
+    [
+        "Evil Player",
+        "Evil;op",
+        "bad\nname",
+        "../../etc/passwd",
+        "a",
+        "name!",
+        "x" * 17,
+    ],
+)
+@pytest.mark.asyncio
+async def test_invalid_usernames_are_never_sent_to_rcon(bad_name):
+    service = make_service()
+    service.config.rcon_enabled = True
+    service.config.rcon_password = "secret"
+
+    await service._apply_mc_ban({"target_mc_name": bad_name}, "Cheating")
+    await service._lift_mc_ban(bad_name)
+    await service._apply_mc_mute({"target_mc_name": bad_name}, "Spam")
+    await service._lift_mc_mute(bad_name)
+
+    service.rcon.command.assert_not_awaited()
 

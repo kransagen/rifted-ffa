@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -10,8 +10,8 @@ from rifted.minecraft import MinecraftProfile, offline_uuid
 from rifted.services.linking import LinkError, LinkingService
 
 UUID = "069a79f4-44e9-4726-a5be-fca90e38aaf5"
-FUTURE = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
-PAST = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
+FUTURE = (datetime.now(UTC) + timedelta(minutes=10)).isoformat()
+PAST = (datetime.now(UTC) - timedelta(minutes=10)).isoformat()
 
 
 def make_service() -> LinkingService:

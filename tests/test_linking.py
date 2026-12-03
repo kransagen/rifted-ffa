@@ -4,9 +4,9 @@ import struct
 
 import pytest
 
-from rifted.services.linking import generate_code
 from rifted.minecraft import MinecraftService, normalize_uuid, offline_uuid
 from rifted.rcon import SERVERDATA_EXECCOMMAND, encode_packet
+from rifted.services.linking import generate_code
 
 
 def test_generate_code_uses_safe_alphabet():

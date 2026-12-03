@@ -7,7 +7,8 @@ from discord import app_commands
 from discord.ext import commands
 
 from .. import theme, ui
-from ..services.audit import ACTION_LABELS, TYPE_LABELS as AUDIT_TYPE_LABELS
+from ..services.audit import ACTION_LABELS
+from ..services.audit import TYPE_LABELS as AUDIT_TYPE_LABELS
 from ..services.punishments import (
     TYPE_LABELS,
     PunishmentError,

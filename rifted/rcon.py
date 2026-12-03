@@ -46,7 +46,7 @@ class RconClient:
             reader, writer = await asyncio.wait_for(
                 asyncio.open_connection(self.host, self.port), timeout=self.timeout
             )
-        except (OSError, asyncio.TimeoutError) as exc:
+        except (TimeoutError, OSError) as exc:
             raise RconError(f"Could not connect to RCON at {self.host}:{self.port}") from exc
 
         try:
@@ -90,7 +90,7 @@ class RconClient:
             data = await asyncio.wait_for(reader.readexactly(length), timeout=self.timeout)
         except asyncio.IncompleteReadError as exc:
             raise RconError("RCON connection closed unexpectedly") from exc
-        except asyncio.TimeoutError as exc:
+        except TimeoutError as exc:
             raise RconError("RCON server did not respond in time") from exc
 
         request_id, packet_type = struct.unpack("<ii", data[:8])

@@ -79,6 +79,11 @@ def test_config_online_mode_defaults_to_true(env):
     assert Config.load().mc_online_mode is True
 
 
+def test_config_api_host_defaults_to_loopback(env):
+    env.delenv("API_HOST", raising=False)
+    assert Config.load().api_host == "127.0.0.1"
+
+
 def test_config_parses_per_category_ticket_ids(env):
     env.setenv("TICKET_CATEGORY_IDS", "general:111, player:222, staff_application:333")
     config = Config.load()

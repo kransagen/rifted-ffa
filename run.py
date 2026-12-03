@@ -34,7 +34,7 @@ def main() -> None:
         config = Config.load()
     except ConfigError as exc:
         print(f"Configuration error: {exc}", file=sys.stderr)
-        print("Copy bot/.env.example to bot/.env and fill it in.", file=sys.stderr)
+        print("Copy .env.example to .env and fill it in.", file=sys.stderr)
         raise SystemExit(1) from None
 
     setup_logging(config.log_level)

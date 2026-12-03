@@ -42,7 +42,7 @@ def offline_uuid(name: str) -> str:
     MD5 based, version 3, IETF variant. The name is case-sensitive, exactly
     like the server.
     """
-    digest = bytearray(hashlib.md5(f"OfflinePlayer:{name}".encode("utf-8")).digest())
+    digest = bytearray(hashlib.md5(f"OfflinePlayer:{name}".encode()).digest())
     digest[6] = (digest[6] & 0x0F) | 0x30
     digest[8] = (digest[8] & 0x3F) | 0x80
     return str(uuid.UUID(bytes=bytes(digest)))

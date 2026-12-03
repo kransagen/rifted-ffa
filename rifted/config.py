@@ -142,7 +142,7 @@ class Config:
     poll_max_seconds: int = 3600
     poll_history_size: int = 27
 
-    api_host: str = "0.0.0.0"
+    api_host: str = "127.0.0.1"
     api_port: int = 8080
     api_key: str = ""
     api_public_url: str = ""
@@ -169,7 +169,7 @@ class Config:
         return self.ticket_category_ids.get(category) or self.ticket_category_id
 
     @classmethod
-    def load(cls) -> "Config":
+    def load(cls) -> Config:
         load_dotenv(PROJECT_ROOT / ".env")
 
         token = _str("DISCORD_TOKEN", required=True)
@@ -258,7 +258,7 @@ class Config:
             poll_default_seconds=max(5, _int("POLL_DEFAULT_SECONDS", 60) or 60),
             poll_max_seconds=min(3600, max(60, _int("POLL_MAX_SECONDS", 3600) or 3600)),
             poll_history_size=max(1, _int("POLL_HISTORY_SIZE", 27) or 27),
-            api_host=_str("API_HOST", "0.0.0.0") or "0.0.0.0",
+            api_host=_str("API_HOST", "127.0.0.1") or "127.0.0.1",
             api_port=_int("API_PORT", 8080) or 8080,
             api_key=api_key,
             api_public_url=_str("API_PUBLIC_URL").rstrip("/"),

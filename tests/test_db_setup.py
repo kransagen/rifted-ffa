@@ -91,7 +91,7 @@ class FakeCursor:
     async def execute(self, sql: str, params: tuple | None = None) -> None:
         self.executed.append((sql, params))
 
-    async def __aenter__(self) -> "FakeCursor":
+    async def __aenter__(self) -> FakeCursor:
         return self
 
     async def __aexit__(self, *exc: object) -> bool:
@@ -109,7 +109,7 @@ class FakeConnection:
     async def commit(self) -> None:
         self.committed = True
 
-    async def __aenter__(self) -> "FakeConnection":
+    async def __aenter__(self) -> FakeConnection:
         return self
 
     async def __aexit__(self, *exc: object) -> bool:

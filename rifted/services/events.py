@@ -17,7 +17,7 @@ log = logging.getLogger(__name__)
 class EventService:
     """Posts server events such as giveaway results to Discord."""
 
-    def __init__(self, config: Config, bot: "RiftedBot"):
+    def __init__(self, config: Config, bot: RiftedBot):
         self.config = config
         self.bot = bot
 

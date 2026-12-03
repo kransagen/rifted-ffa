@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import discord
@@ -11,6 +11,7 @@ import discord
 from .. import theme
 from ..config import Config
 from ..db import Supabase, SupabaseError
+from ..minecraft import is_valid_username
 from ..rcon import RconClient
 
 log = logging.getLogger(__name__)
@@ -31,19 +32,19 @@ class PunishmentError(RuntimeError):
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _dt(value: Any) -> datetime | None:
     if not value:
         return None
     if isinstance(value, datetime):
-        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+        return value if value.tzinfo else value.replace(tzinfo=UTC)
     try:
         parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except ValueError:
         return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def parse_duration(raw: str | None, *, default: int | None = None) -> int | None:
@@ -88,6 +89,16 @@ def format_duration(seconds: int | None) -> str:
     if secs and not parts:
         parts.append(f"{secs}s")
     return " ".join(parts) or "0s"
+
+
+def _safe_mc_name(value: Any) -> str | None:
+    """Return a trimmed Minecraft username, or ``None`` when it is unsafe.
+
+    Every RCON punishment command goes through this check so a crafted display
+    name can never inject extra console commands.
+    """
+    name = str(value or "").strip()
+    return name if is_valid_username(name) else None
 
 
 class PunishmentService:
@@ -252,6 +263,12 @@ class PunishmentService:
             target_discord_id = target_discord_id or linked.get("discord_id")
             target_mc_uuid = target_mc_uuid or linked.get("minecraft_uuid")
             target_name = str(linked.get("minecraft_name") or target_name)
+
+        if not is_valid_username(target_name):
+            raise PunishmentError(
+                "That is not a valid Minecraft username "
+                "(3-16 characters, letters, numbers or underscore)."
+            )
 
         existing = await self.find_active_for(
             type=type,
@@ -467,8 +484,12 @@ class PunishmentService:
 
     async def _apply_mc_ban(self, punishment: dict[str, Any], reason: str) -> None:
         """Ban through the plugin so the player sees the custom ban screen."""
-        name = str(punishment.get("target_mc_name") or "").strip()
+        name = _safe_mc_name(punishment.get("target_mc_name"))
         if not name:
+            log.warning(
+                "Refusing to run riftedban with an invalid username: %r",
+                punishment.get("target_mc_name"),
+            )
             return
         expiry_millis = 0
         expires = _dt(punishment.get("expires_at"))
@@ -479,18 +500,23 @@ class PunishmentService:
         await self._mc_command(f"riftedban {name} {expiry_millis} {safe_reason}")
 
     async def _lift_mc_ban(self, name: str) -> None:
-        name = (name or "").strip()
-        if not name:
+        safe_name = _safe_mc_name(name)
+        if not safe_name:
+            log.warning("Refusing to lift a ban for an invalid username: %r", name)
             return
         # riftedunban clears the plugin cache immediately; pardon is a fallback
         # for setups where the plugin is not installed or was just updated.
-        await self._mc_command(f"riftedunban {name}")
-        await self._mc_command(f"pardon {name}")
+        await self._mc_command(f"riftedunban {safe_name}")
+        await self._mc_command(f"pardon {safe_name}")
 
     async def _apply_mc_mute(self, punishment: dict[str, Any], reason: str) -> None:
         """Mute through the plugin so only Minecraft chat is blocked."""
-        name = str(punishment.get("target_mc_name") or "").strip()
+        name = _safe_mc_name(punishment.get("target_mc_name"))
         if not name:
+            log.warning(
+                "Refusing to run riftedmute with an invalid username: %r",
+                punishment.get("target_mc_name"),
+            )
             return
         expiry_millis = 0
         expires = _dt(punishment.get("expires_at"))
@@ -501,10 +527,11 @@ class PunishmentService:
         await self._mc_command(f"riftedmute {name} {expiry_millis} {safe_reason}")
 
     async def _lift_mc_mute(self, name: str) -> None:
-        name = (name or "").strip()
-        if not name:
+        safe_name = _safe_mc_name(name)
+        if not safe_name:
+            log.warning("Refusing to lift a mute for an invalid username: %r", name)
             return
-        await self._mc_command(f"riftedunmute {name}")
+        await self._mc_command(f"riftedunmute {safe_name}")
 
     async def _mc_command(self, command: str) -> None:
         if not self.config.rcon_enabled or not self.config.rcon_password:

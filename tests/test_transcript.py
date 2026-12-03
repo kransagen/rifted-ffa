@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 from rifted.utils.transcript import build_transcript
@@ -20,7 +20,7 @@ def make_message(content: str, *, name: str = "Player", bot: bool = False):
     return SimpleNamespace(
         author=FakeAuthor(name, bot),
         content=content,
-        created_at=datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc),
+        created_at=datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC),
         attachments=[],
     )
 

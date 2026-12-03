@@ -4,7 +4,7 @@ import asyncio
 import json
 import logging
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import discord
@@ -26,7 +26,7 @@ class ReportError(RuntimeError):
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _channel_name(value: str) -> str:
@@ -130,7 +130,7 @@ class ReportService:
         if self.config.report_cooldown_seconds <= 0:
             return
         cutoff = (
-            datetime.now(timezone.utc) - timedelta(seconds=self.config.report_cooldown_seconds)
+            datetime.now(UTC) - timedelta(seconds=self.config.report_cooldown_seconds)
         ).isoformat()
         if reporter_discord_id:
             params = {
@@ -152,7 +152,7 @@ class ReportService:
                     int(
                         (
                             dt + timedelta(seconds=self.config.report_cooldown_seconds)
-                            - datetime.now(timezone.utc)
+                            - datetime.now(UTC)
                         ).total_seconds()
                     ),
                 )
@@ -689,7 +689,7 @@ class ReportService:
     async def cleanup_archive(self, keep_days: int) -> int:
         if keep_days <= 0:
             return 0
-        cutoff = (datetime.now(timezone.utc) - timedelta(days=keep_days)).isoformat()
+        cutoff = (datetime.now(UTC) - timedelta(days=keep_days)).isoformat()
         rows = await self.db.select(
             "reports",
             params={

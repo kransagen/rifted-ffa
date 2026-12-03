@@ -4,8 +4,8 @@ import asyncio
 import hmac
 import logging
 import time
-from datetime import datetime, timezone
-from typing import Any, TYPE_CHECKING
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
 
 import discord
 from aiohttp import web
@@ -15,13 +15,18 @@ from .config import Config
 from .minecraft import is_valid_username, normalize_uuid
 from .services.linking import LinkError
 from .services.polls import PollError, parse_duration
-from .services.punishments import PunishmentError, parse_duration as parse_punishment_duration
+from .services.punishments import PunishmentError
+from .services.punishments import parse_duration as parse_punishment_duration
 from .services.reports import ReportError
 
 if TYPE_CHECKING:
     from .bot import RiftedBot
 
 log = logging.getLogger(__name__)
+
+AUTH_MAX_FAILURES = 10
+AUTH_WINDOW_SECONDS = 60.0
+AUTH_BLOCK_SECONDS = 60.0
 
 
 def _json(data: dict[str, Any], status: int = 200) -> web.Response:
@@ -35,13 +40,15 @@ def _error(message: str, status: int = 400) -> web.Response:
 class ApiServer:
     """HTTP bridge used by the RIFTED FFA Paper plugin."""
 
-    def __init__(self, bot: "RiftedBot"):
+    def __init__(self, bot: RiftedBot):
         self.bot = bot
         self.config: Config = bot.config
         self.runner: web.AppRunner | None = None
         self.site: web.TCPSite | None = None
         self.started_at = time.time()
         self._tasks: set[asyncio.Task] = set()
+        self._auth_failures: dict[str, list[float]] = {}
+        self._auth_blocked: dict[str, float] = {}
 
     def _spawn(self, coro) -> None:
         task = asyncio.create_task(coro)
@@ -94,15 +101,44 @@ class ApiServer:
     async def _auth_middleware(self, request: web.Request, handler):
         if not request.path.startswith("/api/plugin/"):
             return await handler(request)
+
         supplied = request.headers.get("X-API-Key", "")
         if not supplied:
             auth = request.headers.get("Authorization", "")
             if auth.lower().startswith("bearer "):
                 supplied = auth[7:]
-        if not supplied or not hmac.compare_digest(supplied, self.config.api_key):
-            log.warning("Rejected plugin API request from %s to %s", request.remote, request.path)
-            return _error("Invalid API key.", 401)
-        return await handler(request)
+
+        remote = request.remote or "unknown"
+
+        # A valid key always works and clears any earlier failures, so a client
+        # that recovers its configuration is not locked out.
+        if supplied and hmac.compare_digest(supplied, self.config.api_key):
+            self._auth_failures.pop(remote, None)
+            self._auth_blocked.pop(remote, None)
+            return await handler(request)
+
+        now = time.monotonic()
+        blocked_until = self._auth_blocked.get(remote, 0.0)
+        if blocked_until > now:
+            return _error("Too many invalid API keys. Try again later.", 429)
+        if blocked_until:
+            self._auth_blocked.pop(remote, None)
+
+        failures = self._auth_failures.setdefault(remote, [])
+        failures[:] = [stamp for stamp in failures if now - stamp < AUTH_WINDOW_SECONDS]
+        if len(failures) >= AUTH_MAX_FAILURES:
+            self._auth_blocked[remote] = now + AUTH_BLOCK_SECONDS
+            failures.clear()
+            log.warning(
+                "Blocking plugin API requests from %s for %ss after repeated bad keys",
+                remote,
+                int(AUTH_BLOCK_SECONDS),
+            )
+            return _error("Too many invalid API keys. Try again later.", 429)
+
+        failures.append(now)
+        log.warning("Rejected plugin API request from %s to %s", remote, request.path)
+        return _error("Invalid API key.", 401)
 
     async def health(self, _request: web.Request) -> web.Response:
         bot = self.bot
@@ -146,7 +182,7 @@ class ApiServer:
         discord_id = int(linked["discord_id"])
         try:
             await asyncio.wait_for(self.bot.wait_until_ready(), timeout=5)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             pass
         member = await self._get_member(discord_id)
         if member is not None:
@@ -800,7 +836,7 @@ class ApiServer:
         expires_at = None
         if isinstance(expires_raw, (int, float)) and expires_raw > 0:
             expires_at = datetime.fromtimestamp(
-                expires_raw / 1000, tz=timezone.utc
+                expires_raw / 1000, tz=UTC
             ).isoformat()
         elif isinstance(expires_raw, str) and expires_raw.strip():
             expires_at = expires_raw.strip()

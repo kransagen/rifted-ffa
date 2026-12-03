@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import aiohttp
 import discord
@@ -61,7 +61,7 @@ class RiftedBot(commands.Bot):
             ),
         )
         self.config = config
-        self.started_at = datetime.now(timezone.utc)
+        self.started_at = datetime.now(UTC)
         self.session: aiohttp.ClientSession | None = None
         self.db: Supabase
         self.minecraft: MinecraftService
@@ -86,7 +86,7 @@ class RiftedBot(commands.Bot):
 
     @property
     def uptime(self) -> str:
-        delta = datetime.now(timezone.utc) - self.started_at
+        delta = datetime.now(UTC) - self.started_at
         seconds = int(delta.total_seconds())
         days, seconds = divmod(seconds, 86400)
         hours, seconds = divmod(seconds, 3600)

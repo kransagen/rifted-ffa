@@ -4,9 +4,8 @@ from typing import Any
 
 import discord
 
-from .config import Config
 from . import theme
-
+from .config import Config
 
 TICKET_CATEGORIES: dict[str, tuple[str, str, str]] = {
     "general": ("General Support", "💬", "Questions, account help or anything else."),
