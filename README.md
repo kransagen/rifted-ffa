@@ -2,7 +2,7 @@
 
 Discord bot for the **RIFTED FFA** Minecraft server. It replaces the account linker, ticket bot, report system, status bot, staff chat relay, polls and giveaway announcements in one Python project.
 
-> This repository contains **only the Discord bot**. The Paper plugin is a separate project and is not included here.
+> This repository contains **only the Discord bot**. The Paper plugin is a separate project and is not included in the source tree, but the matching prebuilt jar is attached to the [latest release](https://github.com/kransagen/rifted-ffa/releases/latest).
 
 ## Features
 
@@ -214,6 +214,10 @@ Mappings from `.env` (`MOD_ROLE_IDS`, `ROLE_MAPPINGS`) are still supported and a
 | `/rolesync list` | staff | List all role mappings |
 | `/linkinfo` | staff | Link diagnostics |
 | `/rifted` | staff | Bot diagnostics |
+
+## Paper plugin
+
+Download the matching `RiftedFFA-1.0.0.jar` from the [latest release](https://github.com/kransagen/rifted-ffa/releases/latest), put it in `plugins/` and set `api.url` plus `api.key` in `plugins/RiftedFFA/config.yml` to match the bot. The jar ships with a default `config.yml`; when upgrading an existing server, merge the `messages.*` and `playtime.*` keys into the current file instead of replacing it, so the server-specific settings stay intact. In game the plugin adds `/stats`, `/top`, `/playtime` and `/linkreward set|clear|info|reset`.
 
 ## Plugin API
 
