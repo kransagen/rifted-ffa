@@ -34,6 +34,14 @@ def test_bundled_schema_creates_every_table():
     assert "pg_advisory_xact_lock" not in schema
 
 
+def test_schema_does_not_shadow_week_start_column():
+    schema = load_schema()
+    # A PL/pgSQL variable named week_start makes ON CONFLICT (week_start, ...)
+    # ambiguous at runtime ("column reference week_start is ambiguous").
+    assert "week_start date :=" not in schema
+    assert "current_week date :=" in schema
+
+
 def test_split_sql_keeps_dollar_quoted_blocks_intact():
     script = """
     create table if not exists demo (id int);

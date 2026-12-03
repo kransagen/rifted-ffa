@@ -344,7 +344,7 @@ as $$
 declare
     victim text := nullif(p_victim_uuid, '');
     killer text := nullif(p_killer_uuid, '');
-    week_start date := (date_trunc('week', now() at time zone 'utc'))::date;
+    current_week date := (date_trunc('week', now() at time zone 'utc'))::date;
 begin
     if victim is null then
         return;
@@ -360,7 +360,7 @@ begin
 
         insert into public.player_stats_weekly
             (week_start, player_uuid, player_name, kills, deaths)
-        values (week_start, killer, coalesce(nullif(p_killer_name, ''), '?'), 1, 0)
+        values (current_week, killer, coalesce(nullif(p_killer_name, ''), '?'), 1, 0)
         on conflict (week_start, player_uuid) do update
             set kills = public.player_stats_weekly.kills + 1,
                 player_name = excluded.player_name,
@@ -376,7 +376,7 @@ begin
 
     insert into public.player_stats_weekly
         (week_start, player_uuid, player_name, kills, deaths)
-    values (week_start, victim, coalesce(nullif(p_victim_name, ''), '?'), 0, 1)
+    values (current_week, victim, coalesce(nullif(p_victim_name, ''), '?'), 0, 1)
     on conflict (week_start, player_uuid) do update
         set deaths = public.player_stats_weekly.deaths + 1,
             player_name = excluded.player_name,
@@ -436,7 +436,7 @@ as $$
 declare
     previous bigint;
     delta bigint;
-    week_start date := (date_trunc('week', now() at time zone 'utc'))::date;
+    current_week date := (date_trunc('week', now() at time zone 'utc'))::date;
     safe_name text := coalesce(nullif(p_name, ''), '?');
 begin
     if nullif(p_uuid, '') is null then
@@ -468,7 +468,7 @@ begin
     if delta > 0 then
         insert into public.player_stats_weekly
             (week_start, player_uuid, player_name, playtime_minutes)
-        values (week_start, p_uuid, safe_name, delta)
+        values (current_week, p_uuid, safe_name, delta)
         on conflict (week_start, player_uuid) do update
             set playtime_minutes = public.player_stats_weekly.playtime_minutes + delta,
                 player_name = excluded.player_name,
