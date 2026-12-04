@@ -128,9 +128,9 @@ class StatsService:
         columns = WEEKLY_SORT_COLUMNS if weekly else SORT_COLUMNS
         column = columns.get(sort, "kills")
         limit = max(1, min(25, limit))
-        params = None
+        params: dict[str, str] = {column: "gt.0"}
         if weekly:
-            params = {"week_start": f"eq.{week_of or current_week_start()}"}
+            params["week_start"] = f"eq.{week_of or current_week_start()}"
         return await self.db.select(
             "player_stats_weekly" if weekly else "player_stats",
             params=params,

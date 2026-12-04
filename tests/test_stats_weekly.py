@@ -55,7 +55,10 @@ async def test_top_weekly_supports_playtime_column():
     kwargs = db.select.await_args.kwargs
     assert db.select.await_args.args[0] == "player_stats_weekly"
     assert kwargs["order"] == "playtime_minutes.desc"
-    assert kwargs["params"] == {"week_start": "eq.2026-11-30"}
+    assert kwargs["params"] == {
+        "playtime_minutes": "gt.0",
+        "week_start": "eq.2026-11-30",
+    }
 
 
 @pytest.mark.asyncio
