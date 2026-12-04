@@ -154,11 +154,6 @@ class Config:
     weekly_reward_channel_id: int | None = None
     weekly_reward_commands: dict[str, dict[int, str]] = field(default_factory=dict)
 
-    link_reminder_enabled: bool = True
-    link_reminder_channel_id: int | None = None
-    link_reminder_seconds: int = 3600
-    link_reminder_text: str = ""
-
     staff_chat_channel_id: int | None = None
     polls_channel_id: int | None = None
     giveaway_channel_id: int | None = None
@@ -284,14 +279,6 @@ class Config:
                 _int("WEEKLY_REWARD_CHANNEL_ID") or _int("LEADERBOARD_CHANNEL_ID")
             ),
             weekly_reward_commands=_reward_commands(),
-            link_reminder_enabled=_bool("LINK_REMINDER_ENABLED", True),
-            link_reminder_channel_id=(
-                _int("LINK_REMINDER_CHANNEL_ID") or _int("LEADERBOARD_CHANNEL_ID")
-            ),
-            link_reminder_seconds=max(
-                300, _int("LINK_REMINDER_SECONDS", 3600) or 3600
-            ),
-            link_reminder_text=_str("LINK_REMINDER_TEXT"),
             staff_chat_channel_id=_int("STAFF_CHAT_CHANNEL_ID"),
             polls_channel_id=_int("POLLS_CHANNEL_ID"),
             giveaway_channel_id=_int("GIVEAWAY_CHANNEL_ID"),
@@ -357,8 +344,6 @@ class Config:
             warnings.append("GIVEAWAY_CHANNEL_ID is not set - giveaway results will not reach Discord.")
         if self.leaderboard_channel_id is None:
             warnings.append("LEADERBOARD_CHANNEL_ID is not set - the auto-updating leaderboard is disabled.")
-        if self.link_reminder_enabled and self.link_reminder_channel_id is None:
-            warnings.append("LINK_REMINDER_CHANNEL_ID is not set - the link reminder is disabled.")
         if self.weekly_reward_commands and not self.rcon_enabled:
             warnings.append("Weekly rewards are configured but RCON_ENABLED is false - they cannot be delivered.")
         return warnings

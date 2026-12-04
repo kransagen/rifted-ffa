@@ -38,7 +38,6 @@ COGS = (
     "rifted.cogs.stats",
     "rifted.cogs.playerstats",
     "rifted.cogs.leaderboard",
-    "rifted.cogs.linkreminder",
     "rifted.cogs.admin",
     "rifted.cogs.punishments",
 )

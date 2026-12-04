@@ -144,14 +144,6 @@ WEEKLY_REWARD_KILLS_3=give %player% diamond 4
 WEEKLY_REWARD_PLAYTIME_1=give %player% diamond 16
 WEEKLY_REWARD_PLAYTIME_2=give %player% diamond 8
 WEEKLY_REWARD_PLAYTIME_3=give %player% diamond 4
-# Periodic reminder that linking a Minecraft account gives an in-game reward.
-# Falls back to LEADERBOARD_CHANNEL_ID. Minimum interval is 300 seconds.
-LINK_REMINDER_ENABLED=true
-LINK_REMINDER_CHANNEL_ID=
-LINK_REMINDER_SECONDS=3600
-# Optional custom text. %invite% is replaced by DISCORD_INVITE and \n starts
-# a new line. Leave empty to use the built-in English text.
-LINK_REMINDER_TEXT=
 
 API_HOST=127.0.0.1
 API_PORT=8080
@@ -260,7 +252,7 @@ Every Monday at 00:00 UTC the bot finalises the previous week, queues the config
 
 Set `LEADERBOARD_CHANNEL_ID` to keep one Discord message updated with the weekly kills and playtime top 10. The message id is stored in `bot_state`, so the bot edits the same message after a restart.
 
-`LINK_REMINDER_CHANNEL_ID` posts a short reminder every `LINK_REMINDER_SECONDS` seconds (minimum 5 minutes). The previous reminder is deleted before the new one is posted, so the channel keeps a single active message. Without a dedicated channel it uses `LEADERBOARD_CHANNEL_ID`; set `LINK_REMINDER_ENABLED=false` to disable it. `LINK_REMINDER_TEXT` can override the default text and supports `%invite%` and `\n`.
+The link reminder runs in Minecraft chat. The plugin broadcasts it periodically according to `link-reminder.enabled` and `link-reminder.seconds` in `config.yml` (default every 900 seconds, minimum 60 seconds). The text lives in `messages.link-reminder`. The bot does not post a periodic link reminder on Discord.
 
 Every punishment change is appended to `punishment_audit_log` with the action (`create`, `lift`, `expire`), type, target, reason, duration, actor and source. Discord bans and mutes are written by the bot; voice mutes, freezes and common in-game punishment commands are sent by the plugin. Set `AUDIT_LOG_CHANNEL_ID` to mirror each entry into a Discord channel.
 
