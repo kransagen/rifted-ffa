@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -30,6 +31,7 @@ HIDDEN_COMMAND_NAMES = {
     "riftedunmute",
     "yes",
     "no",
+    "icanhasbukkit",
 }
 
 # Plugin names that are never useful for staff commands.
@@ -40,6 +42,135 @@ SERVER_PLUGIN_NAMES = {
     "Minecraft",
     "CraftBukkit",
     "Spigot",
+}
+
+# Bukkit reports commands that are not registered as a PluginCommand with the
+# plugin name "Server". The live snapshot still carries the permission node or
+# the command name, so that is enough to recover the real owner.
+PERMISSION_PLUGIN_PREFIXES: dict[str, str] = {
+    "@mv": "Multiverse-Core",
+    "worldedit": "FastAsyncWorldEdit",
+    "fawe": "FastAsyncWorldEdit",
+    "worldguard": "WorldGuard",
+    "multiverse": "Multiverse-Core",
+    "spark": "Spark",
+    "fancyholograms": "FancyHolograms",
+    "fancynpcs": "FancyNpcs",
+    "voicechat": "voicechat",
+    "lpcpro": "LPC-Pro",
+    "skinsrestorer": "SkinsRestorer",
+    "grim": "GrimAC",
+    "authme": "AuthMe",
+    "knockbacksync": "KnockbackSync",
+    "axcalendar": "AxCalendar",
+    "skbee": "SkBee",
+    "minimotd": "MiniMOTD",
+    "axinventoryrestore": "AxInventoryRestore",
+    "protocol": "ProtocolLib",
+    "plugman": "PlugManX",
+    "maintenance": "Maintenance",
+    "chocasrooms": "ChocasRooms",
+    "pvpmanager": "PvPManager",
+    "customenderchest": "CustomEnderChest",
+}
+
+# Commands that are registered without a permission node and need a name-based
+# owner lookup. These are all part of the live RIFTED FFA server.
+NAME_PLUGIN_GUESSES: dict[str, str] = {
+    "region": "WorldGuard",
+    "regions": "WorldGuard",
+    "mv": "Multiverse-Core",
+    "mvtp": "Multiverse-Core",
+    "mvsetspawn": "Multiverse-Core",
+    "mvp": "Multiverse-Portals",
+    "spawn": "RiftedFFA",
+    "find": "RiftedFFA",
+    "ec": "RiftedFFA",
+    "setlaunch": "RiftedFFA",
+    "setspawn": "RiftedFFA",
+    "atcommands": "RiftedFFA",
+    "atcmd": "RiftedFFA",
+    "god": "Skript",
+    "ungod": "Skript",
+    "slay": "Skript",
+    "heal": "Skript",
+    "sr": "SkinsRestorer",
+    "fancynpcs": "FancyNpcs",
+    "npc": "FancyNpcs",
+    "npcconvert": "FancyNpcs",
+    "buy": "Tebex",
+    "protocol": "ProtocolLib",
+    "packet": "ProtocolLib",
+    "filter": "ProtocolLib",
+    "packet_filter": "ProtocolLib",
+    "packetlog": "ProtocolLib",
+    "plugman": "PlugManX",
+    "plm": "PlugManX",
+    "gl": "RiftedGlint",
+    "grimac": "GrimAC",
+    "grim": "GrimAC",
+    "authme": "AuthMe",
+    "kbsync": "KnockbackSync",
+    "knockbacksync": "KnockbackSync",
+    "kbs": "KnockbackSync",
+    "adventcalendar": "AxCalendar",
+    "axcalendar": "AxCalendar",
+    "calendar": "AxCalendar",
+    "axadventcalendar": "AxCalendar",
+    "skbee": "SkBee",
+    "minimotd": "MiniMOTD",
+    "invrestore": "AxInventoryRestore",
+    "axir": "AxInventoryRestore",
+    "axinvrestore": "AxInventoryRestore",
+    "axinventoryrestore": "AxInventoryRestore",
+    "inventoryrestore": "AxInventoryRestore",
+    "axaz": "AxAFKZone",
+    "afkzone": "AxAFKZone",
+    "axafkzone": "AxAFKZone",
+    "axiompaperdebug": "AxiomPaper",
+    "axiompapermigrateconfig": "AxiomPaper",
+    "bptest": "BlockProtect",
+    "customenderchest": "CustomEnderChest",
+}
+
+# Shorter aliases are worth surfacing in the reference. Only the curated ones
+# are shown so that internal aliases such as WorldEdit's "/cc" do not collide
+# with player-facing commands.
+DISPLAY_ALIASES: dict[str, tuple[str, ...]] = {
+    "region": ("rg",),
+    "worldguard": ("wg",),
+    "luckperms": ("lp",),
+    "chocascrates": ("cc",),
+    "worldedit": ("we",),
+    "axafkzone": ("afkzone", "axaz"),
+    "atcommands": ("atcmd",),
+    "version": ("ver",),
+    "plugins": ("pl",),
+    "skinsrestorer": ("sr",),
+    "grimac": ("grim",),
+    "knockbacksync": ("kbsync", "kbs"),
+    "axcalendar": ("calendar",),
+    "axinventoryrestore": ("invrestore", "axir"),
+    "fancynpcs": ("npc",),
+}
+
+# Alias commands that the server registers as separate entries. They collapse
+# into one line so the reference does not repeat the same command several times.
+ALIAS_CANONICAL: dict[str, str] = {
+    "afkzone": "axafkzone",
+    "axaz": "axafkzone",
+    "calendar": "axcalendar",
+    "adventcalendar": "axcalendar",
+    "axadventcalendar": "axcalendar",
+    "axinvrestore": "axinventoryrestore",
+    "axir": "axinventoryrestore",
+    "invrestore": "axinventoryrestore",
+    "inventoryrestore": "axinventoryrestore",
+    "grim": "grimac",
+    "kbsync": "knockbacksync",
+    "kbs": "knockbacksync",
+    "npc": "fancynpcs",
+    "packet_filter": "filter",
 }
 
 # Permission substrings that mark a command as staff/admin facing. This is a
@@ -240,13 +371,18 @@ STAFF_PLUGINS = {
     "LaunchPads",
     "FastArenas",
     "VoidGen",
+    "voicechat",
+    "KnockbackSync",
+    "AxCalendar",
+    "AxInventoryRestore",
+    "MiniMOTD",
 }
 
 # For gameplay plugins only a few commands are useful to staff. Keys are
 # lower-case plugin names, values are command name prefixes.
 PLAYER_PLUGIN_COMMAND_ALLOWLIST: dict[str, tuple[str, ...]] = {
-    "ChocasCrates": ("cc", "crate", "crates", "key", "keys"),
-    "AxAFKZone": ("axafkzone", "afkzone"),
+    "ChocasCrates": ("cc", "crate", "crates", "key", "keys", "chocascrates"),
+    "AxAFKZone": ("axafkzone", "afkzone", "axaz"),
     "ChocasKits": ("kit", "kits", "ckit", "chocaskits"),
     "ChocasWheel": ("wheel", "chocaswheel"),
     "ChocasKilltokens": ("tokens", "killtokens", "kt", "chocaskilltokens"),
@@ -258,12 +394,28 @@ PLAYER_PLUGIN_COMMAND_ALLOWLIST: dict[str, tuple[str, ...]] = {
     "ChocasZones": ("zone", "zones", "chocaszones"),
     "BoardGames": ("boardgames", "boardgame", "chess", "checkers", "connect4", "tictactoe"),
     "LibsDisguises": ("disguise", "undisguise", "disguiseradius", "disguiseviewself"),
+    "ItemsAdder": (
+        "ia",
+        "iagive",
+        "iaget",
+        "iadrop",
+        "iareload",
+        "iazip",
+        "iacleancache",
+        "iainfo",
+        "iadebug",
+        "iatexture",
+        "iacustommodeldata",
+        "iaplayerstat",
+    ),
     "Shopkeepers": ("shopkeeper", "shopkeepers", "sk"),
     "AuthMe": ("authme", "auth"),
     "TAB": ("tab", "tablist"),
     "LuckFoods": ("luckfoods", "luckfood"),
-    "RiftedGlint": ("glint", "riftedglint"),
-    "CustomEnderChest": ("ec", "enderchest", "ecsee", "ecview"),
+    "RiftedGlint": ("gl", "glint", "riftedglint"),
+    "CustomEnderChest": ("ec", "enderchest", "ecsee", "ecview", "customenderchest"),
+    "SkinsRestorer": ("sr", "skinsrestorer"),
+    "BlockProtect": ("blockprotect", "bp", "bptest"),
 }
 
 # Category metadata: key -> (title, emoji, colour)
@@ -319,7 +471,13 @@ PLUGIN_SECTIONS: dict[str, str] = {
     "LibsDisguises": "gameplay",
     "Shopkeepers": "gameplay",
     "PvPManager": "gameplay",
-    "GrimAC": "gameplay",
+    "GrimAC": "server",
+    "voicechat": "communication",
+    "KnockbackSync": "server",
+    "AxCalendar": "server",
+    "AxInventoryRestore": "inventory",
+    "BlockProtect": "server",
+    "SkinsRestorer": "server",
     "ChocasKits": "gameplay",
     "ChocasWheel": "gameplay",
     "ChocasKilltokens": "gameplay",
@@ -350,6 +508,26 @@ DISCORD_STAFF_COMMANDS = {
     "giveaway",
 }
 
+# Commands whose true plugin cannot be inferred from the snapshot, but that are
+# clearly staff tools. They are placed by name before the plugin fallback.
+NAME_SECTIONS: dict[str, str] = {
+    "god": "staff",
+    "ungod": "staff",
+    "slay": "staff",
+    "heal": "staff",
+    "spawn": "staff",
+    "find": "staff",
+    "setlaunch": "staff",
+    "setspawn": "staff",
+    "ec": "staff",
+    "atcommands": "staff",
+    "commands": "staff",
+    "vanish": "staff",
+    "supervanish": "staff",
+    "vanish-show": "staff",
+    "vanish-list": "staff",
+}
+
 
 @dataclass(frozen=True)
 class CommandEntry:
@@ -377,6 +555,66 @@ def _text(value: Any, limit: int) -> str:
     return text[:limit]
 
 
+def _infer_plugin(name: str, permission: str, plugin: str) -> str:
+    """Recover the owning plugin when Bukkit only reports ``Server``."""
+    plugin = plugin.strip()
+    if plugin and plugin not in SERVER_PLUGIN_NAMES:
+        return plugin
+
+    for token in permission.split(";"):
+        prefix = token.strip().lower().split(".", 1)[0]
+        if not prefix:
+            continue
+        for known, canonical in PERMISSION_PLUGIN_PREFIXES.items():
+            if prefix.startswith(known):
+                return canonical
+
+    return NAME_PLUGIN_GUESSES.get(name, plugin or "Server")
+
+
+_USAGE_PREFIX = re.compile(r"^/?\s*usage\s*:\s*", re.IGNORECASE)
+_USAGE_COMMAND = re.compile(r"<\s*command\s*>", re.IGNORECASE)
+_USAGE_WITHOUT_NAME = re.compile(r"^/(?=[\[<])")
+_USAGE_PLACEHOLDER_ONLY = re.compile(r"^/{1,2}[\s/]*$")
+_USAGE_OPTIONAL_NESTED = re.compile(r"\[\s*<([^>]+)>\s*\]")
+_USAGE_BROKEN = re.compile(r"invalid command syntax|unknown command|command syntax", re.IGNORECASE)
+
+
+def _normalize_usage(name: str, usage: Any) -> str:
+    """Turn the many Bukkit usage formats into one readable line."""
+    lines = [line.strip() for line in str(usage or "").splitlines() if line.strip()]
+    text = lines[0] if lines else ""
+    if not text or _USAGE_BROKEN.search(text):
+        return f"/{name}"
+
+    text = " ".join(text.split())
+    text = _USAGE_PREFIX.sub("", text)
+    text = _USAGE_COMMAND.sub(name, text)
+    text = _USAGE_OPTIONAL_NESTED.sub(r"[\1]", text)
+
+    # WorldGuard and Skript sometimes publish usage without the command token,
+    # for example "/[<world>]" or "/[player]".
+    if _USAGE_WITHOUT_NAME.match(text):
+        text = f"/{name} " + text[1:].lstrip()
+
+    if not text.startswith("/"):
+        text = "/" + text
+    if _USAGE_PLACEHOLDER_ONLY.match(text):
+        text = f"/{name}"
+    return text
+
+
+def _normalize_aliases(raw_aliases: Any) -> tuple[str, ...]:
+    aliases: list[str] = []
+    if not isinstance(raw_aliases, list):
+        return ()
+    for alias in raw_aliases[:20]:
+        text = _text(alias, 64).lower().lstrip("/")
+        if text and text not in aliases:
+            aliases.append(text)
+    return tuple(aliases)
+
+
 def _normalize_command(raw: dict[str, Any]) -> CommandEntry | None:
     name = _text(raw.get("name"), 128).lower()
     if name.startswith("/"):
@@ -384,25 +622,17 @@ def _normalize_command(raw: dict[str, Any]) -> CommandEntry | None:
         name = name[1:]
     if not name:
         return None
-    usage = _text(raw.get("usage"), 256) or f"/{name}"
-    if not usage.startswith("/"):
-        usage = "/" + usage
-    aliases_raw = raw.get("aliases") or []
-    aliases: list[str] = []
-    if isinstance(aliases_raw, list):
-        for alias in aliases_raw[:20]:
-            text = _text(alias, 64)
-            if text:
-                aliases.append(text)
+    permission = _text(raw.get("permission"), 128)
+    plugin = _infer_plugin(name, permission, _text(raw.get("plugin"), 64))
     category = _text(raw.get("category"), 64).lower()
     return CommandEntry(
         name=name,
-        usage=usage,
+        usage=_normalize_usage(name, raw.get("usage")),
         description=_text(raw.get("description"), 512),
-        permission=_text(raw.get("permission"), 128),
-        plugin=_text(raw.get("plugin"), 64) or "Server",
+        permission=permission,
+        plugin=plugin,
         category=category,
-        aliases=tuple(aliases),
+        aliases=_normalize_aliases(raw.get("aliases")),
     )
 
 
@@ -490,7 +720,7 @@ def is_staff_command(name: str, permission: str, plugin: str) -> bool:
         return name in RIFTED_STAFF_COMMANDS
     if plugin in PLAYER_PLUGIN_COMMAND_ALLOWLIST:
         return any(
-            name == prefix or name.startswith(prefix)
+            name == prefix or (len(prefix) > 2 and name.startswith(prefix))
             for prefix in PLAYER_PLUGIN_COMMAND_ALLOWLIST[plugin]
         )
     if plugin in STAFF_PLUGINS:
@@ -503,31 +733,33 @@ def is_staff_command(name: str, permission: str, plugin: str) -> bool:
 def live_entries(snapshot: dict[str, Any] | None) -> list[CommandEntry]:
     if not snapshot or not isinstance(snapshot.get("commands"), list):
         return []
-    entries: list[CommandEntry] = []
-    seen: set[str] = set()
+    chosen: dict[str, CommandEntry] = {}
     for raw in snapshot["commands"]:
         if not isinstance(raw, dict):
             continue
         entry = _normalize_command(raw)
         if entry is None:
             continue
-        if entry.name in seen:
-            continue
         if not is_staff_command(entry.name, entry.permission, entry.plugin):
             continue
-        seen.add(entry.name)
-        entries.append(entry)
-    return entries
+        canonical = ALIAS_CANONICAL.get(entry.name, entry.name)
+        current = chosen.get(canonical)
+        # Prefer the primary command name over one of its aliases.
+        if current is None or (entry.name == canonical and current.name != canonical):
+            chosen[canonical] = entry
+    return list(chosen.values())
 
 
 def category_for(entry: CommandEntry) -> str:
     if entry.category in SECTION_META:
         return entry.category
+    if entry.name in RIFTED_PUNISHMENTS:
+        return "punishments"
+    if entry.name in RIFTED_COMMUNICATION:
+        return "communication"
+    if entry.name in NAME_SECTIONS:
+        return NAME_SECTIONS[entry.name]
     if entry.plugin == "RiftedFFA":
-        if entry.name in RIFTED_PUNISHMENTS:
-            return "punishments"
-        if entry.name in RIFTED_COMMUNICATION:
-            return "communication"
         return "staff"
     return PLUGIN_SECTIONS.get(entry.plugin, "other")
 
@@ -570,6 +802,9 @@ def _format_line(entry: CommandEntry) -> str:
     if len(description) > 180:
         description = description[:177].rstrip() + "…"
     line = f"`{entry.usage}`"
+    aliases = DISPLAY_ALIASES.get(entry.name, ())
+    if aliases:
+        line += " · " + " ".join(f"`/{alias}`" for alias in aliases)
     if description:
         line += f" — {description}"
     if entry.permission:
