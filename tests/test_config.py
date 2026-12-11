@@ -31,6 +31,8 @@ def env(monkeypatch):
         "TICKET_CATEGORY_IDS",
         "LEADERBOARD_CHANNEL_ID",
         "LEADERBOARD_UPDATE_SECONDS",
+        "STAFF_COMMANDS_CHANNEL_ID",
+        "STAFF_COMMANDS_REFRESH_SECONDS",
         "WEEKLY_REWARD_CHANNEL_ID",
         "WEEKLY_REWARD_KILLS_1",
         "WEEKLY_REWARD_KILLS_2",
@@ -122,6 +124,20 @@ def test_config_leaderboard_defaults(env):
     assert config.leaderboard_channel_id is None
     assert config.leaderboard_update_seconds == 600
     assert config.weekly_reward_commands == {}
+
+
+def test_config_staff_commands_defaults(env):
+    config = Config.load()
+    assert config.staff_commands_channel_id is None
+    assert config.staff_commands_refresh_seconds == 900
+
+
+def test_config_clamps_staff_commands_refresh(env):
+    env.setenv("STAFF_COMMANDS_CHANNEL_ID", "123")
+    env.setenv("STAFF_COMMANDS_REFRESH_SECONDS", "60")
+    config = Config.load()
+    assert config.staff_commands_channel_id == 123
+    assert config.staff_commands_refresh_seconds == 120
 
 
 def test_config_parses_weekly_reward_commands(env):

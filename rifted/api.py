@@ -88,6 +88,7 @@ class ApiServer:
         app.router.add_get("/api/plugin/stats/top", self.plugin_stats_top)
         app.router.add_post("/api/plugin/playtime", self.plugin_playtime)
         app.router.add_post("/api/plugin/audit", self.plugin_audit)
+        app.router.add_post("/api/plugin/commands", self.plugin_commands)
         self.runner = web.AppRunner(app, access_log=None)
         await self.runner.setup()
         self.site = web.TCPSite(self.runner, self.config.api_host, self.config.api_port)
@@ -599,6 +600,7 @@ class ApiServer:
                         "uuid": row.get("target_mc_uuid"),
                         "reason": row.get("reason"),
                         "expires_at": row.get("expires_at"),
+                        "staff": row.get("issued_by"),
                     }
                     for row in bans
                 ],
@@ -951,6 +953,42 @@ class ApiServer:
             log.exception("Could not store a Minecraft audit entry")
             return _error("The audit entry could not be saved.", 500)
         return _json({"ok": True, "id": entry.get("id") if entry else None})
+
+    # --------------------------------------------------------------- commands
+    async def plugin_commands(self, request: web.Request) -> web.Response:
+        """Receive the live Bukkit command catalog from the Paper plugin.
+
+        The plugin publishes all commands it can see together with the plugin
+        versions. The bot filters the catalog to staff-facing commands and
+        renders the A-team reference channel.
+        """
+        data = await self._body(request)
+        if data is None:
+            return _error("Expected a JSON body.")
+
+        commands = data.get("commands")
+        plugins = data.get("plugins") or []
+        if not isinstance(commands, list):
+            return _error("commands must be a list.")
+        if not isinstance(plugins, list):
+            return _error("plugins must be a list.")
+        if len(commands) > 5000:
+            return _error("Too many commands (max 5000).")
+        if len(plugins) > 300:
+            return _error("Too many plugins (max 300).")
+
+        try:
+            command_count, plugin_count = await self.bot.command_catalog.save_snapshot(data)
+        except Exception:
+            log.exception("Could not store the Minecraft command catalog")
+            return _error("The command catalog could not be stored.", 500)
+        return _json(
+            {
+                "ok": True,
+                "commands": command_count,
+                "plugins": plugin_count,
+            }
+        )
 
     async def _apply_link_roles(self, member: discord.Member, linked: dict[str, Any]) -> None:
         if self.config.linked_role_id:

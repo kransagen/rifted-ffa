@@ -5,6 +5,7 @@ import logging
 import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import quote
 
 import discord
 
@@ -25,6 +26,12 @@ TYPE_LABELS = {
 }
 
 PAST_TENSE = {"ban": "banned", "mute": "muted"}
+
+
+def _staff_suffix(punishment: dict[str, Any]) -> str:
+    """Encodes who issued the punishment for the in-game ban screen / mute notice."""
+    staff = str(punishment.get("issued_by") or "").strip()[:80]
+    return f" --by={quote(staff, safe='')}" if staff else ""
 
 
 class PunishmentError(RuntimeError):
@@ -227,6 +234,7 @@ class PunishmentService:
                     "name": row.get("target_mc_name"),
                     "reason": row.get("reason"),
                     "expires_at": row.get("expires_at"),
+                    "staff": row.get("issued_by"),
                 }
             )
         return result
@@ -497,7 +505,8 @@ class PunishmentService:
             expiry_millis = max(0, int(expires.timestamp() * 1000))
         safe_reason = re.sub(r"\s+", " ", reason or "No reason provided.").strip()
         safe_reason = safe_reason[:200] or "No reason provided."
-        await self._mc_command(f"riftedban {name} {expiry_millis} {safe_reason}")
+        suffix = _staff_suffix(punishment)
+        await self._mc_command(f"riftedban {name} {expiry_millis} {safe_reason}{suffix}")
 
     async def _lift_mc_ban(self, name: str) -> None:
         safe_name = _safe_mc_name(name)
@@ -524,7 +533,8 @@ class PunishmentService:
             expiry_millis = max(0, int(expires.timestamp() * 1000))
         safe_reason = re.sub(r"\s+", " ", reason or "No reason provided.").strip()
         safe_reason = safe_reason[:200] or "No reason provided."
-        await self._mc_command(f"riftedmute {name} {expiry_millis} {safe_reason}")
+        suffix = _staff_suffix(punishment)
+        await self._mc_command(f"riftedmute {name} {expiry_millis} {safe_reason}{suffix}")
 
     async def _lift_mc_mute(self, name: str) -> None:
         safe_name = _safe_mc_name(name)

@@ -3,8 +3,10 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import json
 import logging
 import re
+import struct
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -48,6 +50,77 @@ def offline_uuid(name: str) -> str:
     return str(uuid.UUID(bytes=bytes(digest)))
 
 
+def _varint(value: int) -> bytes:
+    out = bytearray()
+    while True:
+        byte = value & 0x7F
+        value >>= 7
+        out.append(byte | (0x80 if value else 0))
+        if not value:
+            return bytes(out)
+
+
+def _frame(packet_id: int, payload: bytes = b"") -> bytes:
+    body = _varint(packet_id) + payload
+    return _varint(len(body)) + body
+
+
+async def _read_varint(reader: asyncio.StreamReader) -> int:
+    value = 0
+    shift = 0
+    while True:
+        byte = (await reader.readexactly(1))[0]
+        value |= (byte & 0x7F) << shift
+        if not byte & 0x80:
+            return value
+        shift += 7
+        if shift > 35:
+            raise ValueError("VarInt is too long")
+
+
+def _read_varint_bytes(data: bytes, offset: int) -> tuple[int, int]:
+    value = 0
+    shift = 0
+    while True:
+        byte = data[offset]
+        offset += 1
+        value |= (byte & 0x7F) << shift
+        if not byte & 0x80:
+            return value, offset
+        shift += 7
+        if shift > 35:
+            raise ValueError("VarInt is too long")
+
+
+def _as_int(value: object) -> int:
+    try:
+        return int(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 0
+
+
+def _strip_codes(text: str) -> str:
+    return re.sub(r"\u00a7.", "", text or "")
+
+
+def _is_maintenance(version_name: str | None) -> bool:
+    return bool(version_name) and "maintenance" in version_name.lower()
+
+
+def _plain_text(component: object) -> str:
+    """Flatten a Minecraft chat component (dict/list/str) to plain text."""
+    if isinstance(component, str):
+        return _strip_codes(component)
+    if isinstance(component, list):
+        return "".join(_plain_text(part) for part in component)
+    if isinstance(component, dict):
+        text = _plain_text(component.get("text", ""))
+        for extra in component.get("extra") or []:
+            text += _plain_text(extra)
+        return text
+    return ""
+
+
 @dataclass
 class MinecraftProfile:
     uuid: str
@@ -67,6 +140,7 @@ class ServerStatus:
     latency_ms: float | None = None
     icon_data_uri: str | None = None
     error: str | None = None
+    maintenance: bool = False
 
     @property
     def address(self) -> str:
@@ -120,11 +194,11 @@ class MinecraftService:
 
     async def _fetch(self) -> ServerStatus:
         try:
-            server = await asyncio.wait_for(
-                JavaServer.async_lookup(self.address, timeout=4), timeout=6
-            )
-            response = await asyncio.wait_for(server.async_status(tries=2), timeout=8)
+            return await self._fetch_mcstatus()
         except Exception as exc:
+            raw = await self._fetch_raw()
+            if raw is not None:
+                return raw
             log.warning("Minecraft server %s is unreachable: %s", self.address, exc)
             return ServerStatus(
                 online=False,
@@ -133,7 +207,13 @@ class MinecraftService:
                 error=str(exc),
             )
 
+    async def _fetch_mcstatus(self) -> ServerStatus:
+        server = await asyncio.wait_for(
+            JavaServer.async_lookup(self.address, timeout=4), timeout=6
+        )
+        response = await asyncio.wait_for(server.async_status(tries=2), timeout=8)
         sample = response.players.sample or []
+        version_name = response.version.name if response.version else None
         return ServerStatus(
             online=True,
             host=self.host,
@@ -141,11 +221,79 @@ class MinecraftService:
             players_online=response.players.online,
             players_max=response.players.max,
             player_names=[player.name for player in sample],
-            version=response.version.name if response.version else None,
+            version=version_name,
             motd=response.motd.to_plain().strip() if response.motd else None,
             latency_ms=response.latency,
             icon_data_uri=response.icon,
+            maintenance=_is_maintenance(version_name),
         )
+
+    async def _fetch_raw(self) -> ServerStatus | None:
+        """Lenient Server List Ping parser.
+
+        Some plugins (Maintenance, MOTD plugins) return a valid status response
+        with ``players: null`` and protocol ``-1``. mcstatus rejects that as an
+        invalid response, which used to make the bot report a running server as
+        offline. Reading the JSON directly keeps the real state visible.
+        """
+        writer = None
+        try:
+            started = time.monotonic()
+            reader, writer = await asyncio.wait_for(
+                asyncio.open_connection(self.host, self.port), timeout=6
+            )
+            host = self.host.encode()
+            handshake = (
+                _varint(769)
+                + _varint(len(host))
+                + host
+                + struct.pack(">H", self.port)
+                + b"\x01"
+            )
+            writer.write(_frame(0, handshake) + _frame(0, b""))
+            await writer.drain()
+
+            length = await asyncio.wait_for(_read_varint(reader), timeout=8)
+            if length <= 0 or length > 1_048_576:
+                return None
+            body = await asyncio.wait_for(reader.readexactly(length), timeout=8)
+
+            packet_id, offset = _read_varint_bytes(body, 0)
+            if packet_id != 0:
+                return None
+            json_length, offset = _read_varint_bytes(body, offset)
+            raw = json.loads(body[offset : offset + json_length].decode("utf-8", "replace"))
+
+            players = raw.get("players") or {}
+            version = raw.get("version") or {}
+            version_name = _strip_codes(str(version.get("name") or "")) or None
+            protocol = version.get("protocol")
+            maintenance = protocol == -1 or _is_maintenance(version_name)
+            sample = players.get("sample") or []
+            names = [
+                str(entry.get("name"))
+                for entry in sample
+                if isinstance(entry, dict) and entry.get("name")
+            ]
+            return ServerStatus(
+                online=True,
+                host=self.host,
+                port=self.port,
+                players_online=_as_int(players.get("online")),
+                players_max=_as_int(players.get("max")),
+                player_names=names,
+                version=version_name,
+                motd=_plain_text(raw.get("description")).strip() or None,
+                latency_ms=(time.monotonic() - started) * 1000,
+                icon_data_uri=raw.get("favicon"),
+                maintenance=maintenance,
+            )
+        except Exception:
+            log.debug("Raw status ping failed for %s", self.address, exc_info=True)
+            return None
+        finally:
+            if writer is not None:
+                writer.close()
 
     async def lookup_player(self, name: str) -> MinecraftProfile:
         """Resolve a Minecraft username to its canonical name and UUID."""

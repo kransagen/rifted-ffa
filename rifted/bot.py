@@ -23,6 +23,7 @@ from .services.polls import PollService
 from .services.punishments import PunishmentService
 from .services.reports import ReportService
 from .services.staffchat import StaffChatService
+from .services.staffcommands import StaffCommandsService
 from .services.stats import StatsService
 from .services.tickets import TicketService
 from .services.weekly import WeeklyService
@@ -40,6 +41,7 @@ COGS = (
     "rifted.cogs.leaderboard",
     "rifted.cogs.admin",
     "rifted.cogs.punishments",
+    "rifted.cogs.staffcommands",
 )
 
 
@@ -79,6 +81,7 @@ class RiftedBot(commands.Bot):
         self.stats: StatsService
         self.weekly: WeeklyService
         self.audit: AuditService
+        self.command_catalog: StaffCommandsService
         self.api: ApiServer
 
     @property
@@ -137,6 +140,7 @@ class RiftedBot(commands.Bot):
         self.punishments = PunishmentService(self.config, self.db, self, self.rcon)
         self.staffchat = StaffChatService(self.config, self)
         self.events = EventService(self.config, self)
+        self.command_catalog = StaffCommandsService(self)
         self.api = ApiServer(self)
 
         for extension in COGS:

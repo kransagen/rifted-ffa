@@ -22,6 +22,7 @@ Discord bot for the **RIFTED FFA** Minecraft server. It replaces the account lin
 - 📊 **Polls** – create polls on Discord or from the game, vote with buttons, live results and history
 - 🎉 **Giveaway results** – the plugin sends finalists and the winner to Discord
 - 📜 **Command overview** – the plugin lists every command a player may use via `/commands`
+- 🛡️ **A-team command reference** – one auto-updating Discord message with every Minecraft and Discord command staff can use; it refreshes on startup, periodically, and whenever the Paper plugin publishes a changed command catalog
 - 🔌 **Plugin API** – authenticated HTTP bridge for the Paper plugin
 
 ## Requirements
@@ -134,6 +135,10 @@ PUNISHMENT_CHECK_SECONDS=60
 # Auto-updating weekly leaderboard (one message edited in place).
 LEADERBOARD_CHANNEL_ID=
 LEADERBOARD_UPDATE_SECONDS=600
+# Auto-updating reference of every Minecraft and Discord command the A-team can
+# use. You can also set it in Discord with /staffcommands setup #channel.
+STAFF_COMMANDS_CHANNEL_ID=
+STAFF_COMMANDS_REFRESH_SECONDS=900
 # Weekly winner announcement. Falls back to LEADERBOARD_CHANNEL_ID.
 WEEKLY_REWARD_CHANNEL_ID=
 # RCON commands per category and rank. Placeholders: %player%, %uuid%,
@@ -206,6 +211,20 @@ Mappings from `.env` (`MOD_ROLE_IDS`, `ROLE_MAPPINGS`) are still supported and a
 | `/rolesync list` | staff | List all role mappings |
 | `/linkinfo` | staff | Link diagnostics |
 | `/rifted` | staff | Bot diagnostics |
+| `/staffcommands setup <channel>` | staff | Set the auto-updating A-team command reference channel |
+| `/staffcommands refresh` | staff | Force an immediate command reference update |
+| `/staffcommands status` | staff | Show the channel, message count and last refresh |
+| `/staffcommands clear` | staff | Remove the reference and delete its messages |
+
+### A-team command reference
+
+One channel holds every Minecraft and Discord command the A-team can use. The bot keeps it up to date by itself:
+
+- Discord commands are read straight from `bot.tree`, so a bot update changes the reference automatically.
+- Minecraft commands are published by the `RiftedFFA` Paper plugin to `POST /api/plugin/commands`. The plugin sends the live Bukkit command map and the version of every loaded plugin.
+- The plugin publishes the catalog on startup, every `command-catalog.publish-seconds` (300 by default) and after another plugin is enabled or disabled.
+- The bot edits the message on startup, every `STAFF_COMMANDS_REFRESH_SECONDS` and immediately after it receives a new catalog.
+- If no live catalog has arrived yet, the bot uses a bundled fallback list with the core staff commands.
 
 ## Paper plugin
 
@@ -239,6 +258,7 @@ The bot exposes an authenticated HTTP API on `API_PORT`. Every `/api/plugin/*` r
 | `GET` | `/api/plugin/stats/top?sort=kills&period=week&limit=10` | Read the leaderboard (`kills`, `deaths`, `kd`, `playtime`; `period=week\|all`) |
 | `POST` | `/api/plugin/playtime` | Report a player's total playtime for the weekly leaderboard |
 | `POST` | `/api/plugin/audit` | Store a Minecraft punishment audit entry |
+| `POST` | `/api/plugin/commands` | Publish the live Bukkit command catalog and plugin versions |
 
 ## Player stats and audit log
 

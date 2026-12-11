@@ -19,18 +19,36 @@ def _status_embed(
     *,
     online_names: list[str] | None = None,
 ) -> discord.Embed:
+    color = (
+        theme.WARNING
+        if status.maintenance
+        else theme.SUCCESS
+        if status.online
+        else theme.DANGER
+    )
     e = theme.embed(
         title=f"🖥️ {config.bot_name}",
         description=(status.motd or "No MOTD").strip()[:300] if status.online else None,
-        color=theme.SUCCESS if status.online else theme.DANGER,
+        color=color,
         config=config,
     )
-    e.add_field(
-        name="Status",
-        value="🟢 **Online**" if status.online else "🔴 **Offline**",
-        inline=True,
-    )
-    e.add_field(name="Players", value=f"👥 **{status.player_ratio}**", inline=True)
+    if status.maintenance:
+        status_text = "🟡 **Maintenance**"
+    elif status.online:
+        status_text = "🟢 **Online**"
+    else:
+        status_text = "🔴 **Offline**"
+    e.add_field(name="Status", value=status_text, inline=True)
+    if status.maintenance:
+        if online_names is not None:
+            players_text = f"👥 **{len(online_names)}**"
+        elif status.players_max:
+            players_text = f"👥 **{status.player_ratio}**"
+        else:
+            players_text = "`hidden`"
+    else:
+        players_text = f"👥 **{status.player_ratio}**"
+    e.add_field(name="Players", value=players_text, inline=True)
     e.add_field(name="Version", value=f"`{status.version or '—'}`", inline=True)
     e.add_field(name="Address", value=f"`{status.address}`", inline=True)
     e.add_field(
@@ -38,13 +56,13 @@ def _status_embed(
         value=f"`{round(status.latency_ms)} ms`" if status.latency_ms is not None else "`—`",
         inline=True,
     )
-    if status.online:
+    if status.online and not status.maintenance:
         names = online_names if online_names is not None else status.player_names
         shown = ", ".join(f"`{name}`" for name in names[:15])
         if len(names) > 15:
             shown += f" **+{len(names) - 15} more**"
         e.add_field(name="Online players", value=shown or "No player list available.", inline=False)
-    else:
+    elif not status.online:
         e.add_field(
             name="Error",
             value=f"`{(status.error or 'Server unreachable')[:200]}`",
@@ -131,7 +149,11 @@ class StatsCog(commands.Cog):
             log.exception("Could not fetch Minecraft status for stats update")
             return
 
-        if status.online:
+        if status.maintenance:
+            activity = discord.Activity(
+                type=discord.ActivityType.watching, name=f"{self.bot.config.bot_name} (maintenance)"
+            )
+        elif status.online:
             player_text = f"{status.players_online} players on {self.bot.config.bot_name}"
             activity = discord.Activity(type=discord.ActivityType.watching, name=player_text)
         else:
@@ -146,12 +168,18 @@ class StatsCog(commands.Cog):
         if self.bot.config.stats_players_channel_id:
             await self._rename_channel(
                 self.bot.config.stats_players_channel_id,
-                f"Players: {status.players_online}/{status.players_max}" if status.online else "Players: offline",
+                "Players: maintenance"
+                if status.maintenance
+                else f"Players: {status.players_online}/{status.players_max}"
+                if status.online
+                else "Players: offline",
             )
         if self.bot.config.stats_status_channel_id:
             await self._rename_channel(
                 self.bot.config.stats_status_channel_id,
-                f"🟢 Online • {status.players_online}/{status.players_max}"
+                "🟡 Maintenance"
+                if status.maintenance
+                else f"🟢 Online • {status.players_online}/{status.players_max}"
                 if status.online
                 else "🔴 Offline",
             )

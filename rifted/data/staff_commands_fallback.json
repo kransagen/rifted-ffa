@@ -1,0 +1,682 @@
+[
+  {
+    "name": "ban",
+    "usage": "/ban <player> [duration] [reason]",
+    "description": "Ban a player on the Minecraft server.",
+    "permission": "riftedffa.ban",
+    "plugin": "RiftedFFA",
+    "category": "punishments"
+  },
+  {
+    "name": "unban",
+    "usage": "/unban <player>",
+    "description": "Lift an active ban.",
+    "permission": "riftedffa.ban",
+    "plugin": "RiftedFFA",
+    "category": "punishments"
+  },
+  {
+    "name": "mute",
+    "usage": "/mute <player> [duration] [reason]",
+    "description": "Mute a player in chat.",
+    "permission": "riftedffa.mute",
+    "plugin": "RiftedFFA",
+    "category": "punishments"
+  },
+  {
+    "name": "unmute",
+    "usage": "/unmute <player>",
+    "description": "Lift an active chat mute.",
+    "permission": "riftedffa.mute",
+    "plugin": "RiftedFFA",
+    "category": "punishments"
+  },
+  {
+    "name": "freeze",
+    "usage": "/freeze <player> [reason]",
+    "description": "Freeze a suspected cheater during a screenshare.",
+    "permission": "riftedffa.freeze",
+    "plugin": "RiftedFFA",
+    "category": "punishments"
+  },
+  {
+    "name": "unfreeze",
+    "usage": "/unfreeze <player>",
+    "description": "Release a frozen player.",
+    "permission": "riftedffa.freeze",
+    "plugin": "RiftedFFA",
+    "category": "punishments"
+  },
+  {
+    "name": "voicemute",
+    "usage": "/voicemute <player> [duration|custom] [reason]",
+    "description": "Voice-mute a player through a clickable menu.",
+    "permission": "voicemute.use",
+    "plugin": "RiftedFFA",
+    "category": "punishments"
+  },
+  {
+    "name": "voiceunmute",
+    "usage": "/voiceunmute <player>",
+    "description": "Remove a voice mute.",
+    "permission": "voicemute.use",
+    "plugin": "RiftedFFA",
+    "category": "punishments"
+  },
+  {
+    "name": "voiceinfo",
+    "usage": "/voiceinfo <player>",
+    "description": "Show voice-mute information for a player.",
+    "permission": "voicemute.use",
+    "plugin": "RiftedFFA",
+    "category": "punishments"
+  },
+  {
+    "name": "staffchat",
+    "usage": "/staffchat <message>",
+    "description": "Send a message to the staff chat bridge.",
+    "permission": "staffchat.use",
+    "plugin": "RiftedFFA",
+    "category": "communication"
+  },
+  {
+    "name": "socialspy",
+    "usage": "/socialspy",
+    "description": "Toggle staff social spy for private messages.",
+    "permission": "msg.spy",
+    "plugin": "RiftedFFA",
+    "category": "communication"
+  },
+  {
+    "name": "announce",
+    "usage": "/announce <message>",
+    "description": "Broadcast a message to all players. Supports color codes.",
+    "permission": "pvpmanager.command.announce",
+    "plugin": "PvPManager",
+    "category": "communication"
+  },
+  {
+    "name": "countdown",
+    "usage": "/countdown <duration> [text]",
+    "description": "Start a countdown above every player's hotbar.",
+    "permission": "ostatni.odpocet",
+    "plugin": "RiftedFFA",
+    "category": "communication"
+  },
+  {
+    "name": "countdown stop",
+    "usage": "/countdown stop",
+    "description": "Cancel the running countdown.",
+    "permission": "ostatni.odpocet",
+    "plugin": "RiftedFFA",
+    "category": "communication"
+  },
+  {
+    "name": "clearchat",
+    "usage": "/clearchat",
+    "description": "Clear chat for every player.",
+    "permission": "ostatni.clearchat",
+    "plugin": "RiftedFFA",
+    "category": "communication"
+  },
+  {
+    "name": "poll",
+    "usage": "/poll [duration] <question>",
+    "description": "Create a yes/no poll. Manage it with stop, cancel or history.",
+    "permission": "anketa.create",
+    "plugin": "RiftedFFA",
+    "category": "communication"
+  },
+  {
+    "name": "poll stop",
+    "usage": "/poll stop",
+    "description": "End the poll and announce the results.",
+    "permission": "anketa.create",
+    "plugin": "RiftedFFA",
+    "category": "communication"
+  },
+  {
+    "name": "poll cancel",
+    "usage": "/poll cancel",
+    "description": "Cancel the poll without results.",
+    "permission": "anketa.create",
+    "plugin": "RiftedFFA",
+    "category": "communication"
+  },
+  {
+    "name": "poll history",
+    "usage": "/poll history",
+    "description": "Show the poll history.",
+    "permission": "anketa.create",
+    "plugin": "RiftedFFA",
+    "category": "communication"
+  },
+  {
+    "name": "giveaway",
+    "usage": "/giveaway <prize>",
+    "description": "Start a giveaway with finalists and one winner.",
+    "permission": "losovani.use",
+    "plugin": "RiftedFFA",
+    "category": "communication"
+  },
+  {
+    "name": "atcommands",
+    "usage": "/atcommands",
+    "description": "Open the in-game staff command menu.",
+    "permission": "atcommands.use",
+    "plugin": "Skript",
+    "category": "staff"
+  },
+  {
+    "name": "find",
+    "usage": "/find <player>",
+    "description": "Show a player's world, coordinates and WorldGuard region.",
+    "permission": "find.use",
+    "plugin": "Skript",
+    "category": "staff"
+  },
+  {
+    "name": "spawn",
+    "usage": "/spawn",
+    "description": "Teleport to the server spawn.",
+    "permission": "spawn.use",
+    "plugin": "Skript",
+    "category": "staff"
+  },
+  {
+    "name": "setspawn",
+    "usage": "/setspawn",
+    "description": "Set the server spawn to your current location.",
+    "permission": "spawn.set",
+    "plugin": "Skript",
+    "category": "staff"
+  },
+  {
+    "name": "setlaunch",
+    "usage": "/setlaunch <power>",
+    "description": "Set the slime-block launch power.",
+    "permission": "launch.set",
+    "plugin": "Skript",
+    "category": "staff"
+  },
+  {
+    "name": "ec",
+    "usage": "/ec",
+    "description": "Open your ender chest.",
+    "permission": "ec.use",
+    "plugin": "Skript",
+    "category": "inventory"
+  },
+  {
+    "name": "vanish",
+    "usage": "/vanish [player]",
+    "description": "Toggle vanish so other players cannot see you.",
+    "permission": "sv.vanish",
+    "plugin": "SuperVanish",
+    "category": "staff"
+  },
+  {
+    "name": "commands",
+    "usage": "/commands [page]",
+    "description": "List every command you can use. Click one to insert it.",
+    "permission": "riftedffa.commands",
+    "plugin": "RiftedFFA",
+    "category": "staff"
+  },
+  {
+    "name": "rifted",
+    "usage": "/rifted [reload|status]",
+    "description": "Plugin info, reload or bot API status.",
+    "permission": "riftedffa.admin",
+    "plugin": "RiftedFFA",
+    "category": "staff"
+  },
+  {
+    "name": "linkreward",
+    "usage": "/linkreward set|clear|info|reset <player>",
+    "description": "Manage the item given after linking Discord.",
+    "permission": "riftedffa.linkreward",
+    "plugin": "RiftedFFA",
+    "category": "staff"
+  },
+  {
+    "name": "//wand",
+    "usage": "//wand",
+    "description": "Get the WorldEdit selection wand.",
+    "permission": "worldedit.wand",
+    "plugin": "FastAsyncWorldEdit",
+    "category": "world"
+  },
+  {
+    "name": "//pos1",
+    "usage": "//pos1",
+    "description": "Set position 1 to your target block.",
+    "permission": "worldedit.selection.pos",
+    "plugin": "FastAsyncWorldEdit",
+    "category": "world"
+  },
+  {
+    "name": "//pos2",
+    "usage": "//pos2",
+    "description": "Set position 2 to your target block.",
+    "permission": "worldedit.selection.pos",
+    "plugin": "FastAsyncWorldEdit",
+    "category": "world"
+  },
+  {
+    "name": "//set",
+    "usage": "//set <block>",
+    "description": "Fill the selection with a block.",
+    "permission": "worldedit.region.set",
+    "plugin": "FastAsyncWorldEdit",
+    "category": "world"
+  },
+  {
+    "name": "//copy",
+    "usage": "//copy",
+    "description": "Copy the current selection.",
+    "permission": "worldedit.clipboard.copy",
+    "plugin": "FastAsyncWorldEdit",
+    "category": "world"
+  },
+  {
+    "name": "//paste",
+    "usage": "//paste [-s] [-o]",
+    "description": "Paste the clipboard.",
+    "permission": "worldedit.clipboard.paste",
+    "plugin": "FastAsyncWorldEdit",
+    "category": "world"
+  },
+  {
+    "name": "//undo",
+    "usage": "//undo [times]",
+    "description": "Undo your last WorldEdit action.",
+    "permission": "worldedit.history.undo",
+    "plugin": "FastAsyncWorldEdit",
+    "category": "world"
+  },
+  {
+    "name": "//redo",
+    "usage": "//redo [times]",
+    "description": "Redo an undone WorldEdit action.",
+    "permission": "worldedit.history.redo",
+    "plugin": "FastAsyncWorldEdit",
+    "category": "world"
+  },
+  {
+    "name": "//schem",
+    "usage": "//schem list|load <name>|save <name>",
+    "description": "Manage WorldEdit schematics.",
+    "permission": "worldedit.schematic",
+    "plugin": "FastAsyncWorldEdit",
+    "category": "world"
+  },
+  {
+    "name": "//brush",
+    "usage": "//brush sphere <block> <radius>",
+    "description": "Bind a WorldEdit brush to your held item.",
+    "permission": "worldedit.brush",
+    "plugin": "FastAsyncWorldEdit",
+    "category": "world"
+  },
+  {
+    "name": "//sphere",
+    "usage": "//sphere <block> <radius>",
+    "description": "Create a sphere in the selection.",
+    "permission": "worldedit.region.sphere",
+    "plugin": "FastAsyncWorldEdit",
+    "category": "world"
+  },
+  {
+    "name": "//cyl",
+    "usage": "//cyl <block> <radius> [height]",
+    "description": "Create a cylinder in the selection.",
+    "permission": "worldedit.region.cylinder",
+    "plugin": "FastAsyncWorldEdit",
+    "category": "world"
+  },
+  {
+    "name": "//walls",
+    "usage": "//walls <block>",
+    "description": "Build walls around the selection.",
+    "permission": "worldedit.region.walls",
+    "plugin": "FastAsyncWorldEdit",
+    "category": "world"
+  },
+  {
+    "name": "//replace",
+    "usage": "//replace <from> <to>",
+    "description": "Replace blocks in the selection.",
+    "permission": "worldedit.region.replace",
+    "plugin": "FastAsyncWorldEdit",
+    "category": "world"
+  },
+  {
+    "name": "//overlay",
+    "usage": "//overlay <block>",
+    "description": "Place a layer of blocks on top of the selection.",
+    "permission": "worldedit.region.overlay",
+    "plugin": "FastAsyncWorldEdit",
+    "category": "world"
+  },
+  {
+    "name": "//smooth",
+    "usage": "//smooth [iterations]",
+    "description": "Smooth the terrain in the selection.",
+    "permission": "worldedit.region.smooth",
+    "plugin": "FastAsyncWorldEdit",
+    "category": "world"
+  },
+  {
+    "name": "rg define",
+    "usage": "/rg define <name>",
+    "description": "Create a WorldGuard region from your selection.",
+    "permission": "worldguard.region.define",
+    "plugin": "WorldGuard",
+    "category": "regions"
+  },
+  {
+    "name": "rg redefine",
+    "usage": "/rg redefine <name>",
+    "description": "Replace a region with your current selection.",
+    "permission": "worldguard.region.redefine",
+    "plugin": "WorldGuard",
+    "category": "regions"
+  },
+  {
+    "name": "rg delete",
+    "usage": "/rg delete <name>",
+    "description": "Delete a WorldGuard region.",
+    "permission": "worldguard.region.remove",
+    "plugin": "WorldGuard",
+    "category": "regions"
+  },
+  {
+    "name": "rg info",
+    "usage": "/rg info <name>",
+    "description": "Show region bounds, members and flags.",
+    "permission": "worldguard.region.info",
+    "plugin": "WorldGuard",
+    "category": "regions"
+  },
+  {
+    "name": "rg list",
+    "usage": "/rg list",
+    "description": "List regions in the current world.",
+    "permission": "worldguard.region.list",
+    "plugin": "WorldGuard",
+    "category": "regions"
+  },
+  {
+    "name": "rg addmember",
+    "usage": "/rg addmember <name> <player>",
+    "description": "Add a player to a region.",
+    "permission": "worldguard.region.addmember",
+    "plugin": "WorldGuard",
+    "category": "regions"
+  },
+  {
+    "name": "rg removemember",
+    "usage": "/rg removemember <name> <player>",
+    "description": "Remove a player from a region.",
+    "permission": "worldguard.region.removemember",
+    "plugin": "WorldGuard",
+    "category": "regions"
+  },
+  {
+    "name": "rg flag",
+    "usage": "/rg flag <name> <flag> <value>",
+    "description": "Set a region flag, for example pvp or build.",
+    "permission": "worldguard.region.flag",
+    "plugin": "WorldGuard",
+    "category": "regions"
+  },
+  {
+    "name": "rg priority",
+    "usage": "/rg priority <name> <priority>",
+    "description": "Change the priority of a region.",
+    "permission": "worldguard.region.priority",
+    "plugin": "WorldGuard",
+    "category": "regions"
+  },
+  {
+    "name": "mv info",
+    "usage": "/mv info <world>",
+    "description": "Show Multiverse world information and UUID.",
+    "permission": "multiverse.info",
+    "plugin": "Multiverse-Core",
+    "category": "regions"
+  },
+  {
+    "name": "mv tp",
+    "usage": "/mv tp <world>",
+    "description": "Teleport to a Multiverse world.",
+    "permission": "multiverse.teleport.self",
+    "plugin": "Multiverse-Core",
+    "category": "regions"
+  },
+  {
+    "name": "mv list",
+    "usage": "/mv list",
+    "description": "List all Multiverse worlds.",
+    "permission": "multiverse.list",
+    "plugin": "Multiverse-Core",
+    "category": "regions"
+  },
+  {
+    "name": "mv create",
+    "usage": "/mv create <name> <environment>",
+    "description": "Create a new world.",
+    "permission": "multiverse.create",
+    "plugin": "Multiverse-Core",
+    "category": "regions"
+  },
+  {
+    "name": "mv delete",
+    "usage": "/mv delete <world>",
+    "description": "Delete a world.",
+    "permission": "multiverse.delete",
+    "plugin": "Multiverse-Core",
+    "category": "regions"
+  },
+  {
+    "name": "mv modify",
+    "usage": "/mv modify <world> set <property> <value>",
+    "description": "Change a world property.",
+    "permission": "multiverse.modify",
+    "plugin": "Multiverse-Core",
+    "category": "regions"
+  },
+  {
+    "name": "mv gamerule",
+    "usage": "/mv gamerule <world> <rule> <value>",
+    "description": "Change a gamerule for a world.",
+    "permission": "multiverse.gamerule",
+    "plugin": "Multiverse-Core",
+    "category": "regions"
+  },
+  {
+    "name": "mv setspawn",
+    "usage": "/mv setspawn",
+    "description": "Set the spawn of the current world.",
+    "permission": "multiverse.setspawn",
+    "plugin": "Multiverse-Core",
+    "category": "regions"
+  },
+  {
+    "name": "lp user",
+    "usage": "/lp user <player> permission set <node> <true|false>",
+    "description": "Edit player permissions, parents and metadata.",
+    "permission": "luckperms.user",
+    "plugin": "LuckPerms",
+    "category": "permissions"
+  },
+  {
+    "name": "lp group",
+    "usage": "/lp group <group> permission set <node> <true|false>",
+    "description": "Edit group permissions, parents and metadata.",
+    "permission": "luckperms.group",
+    "plugin": "LuckPerms",
+    "category": "permissions"
+  },
+  {
+    "name": "lp editor",
+    "usage": "/lp editor [group]",
+    "description": "Open the LuckPerms web editor.",
+    "permission": "luckperms.editor",
+    "plugin": "LuckPerms",
+    "category": "permissions"
+  },
+  {
+    "name": "lp verbose",
+    "usage": "/lp verbose on|off|record",
+    "description": "Trace permission checks for debugging.",
+    "permission": "luckperms.verbose",
+    "plugin": "LuckPerms",
+    "category": "permissions"
+  },
+  {
+    "name": "lp sync",
+    "usage": "/lp sync",
+    "description": "Force a LuckPerms sync.",
+    "permission": "luckperms.sync",
+    "plugin": "LuckPerms",
+    "category": "permissions"
+  },
+  {
+    "name": "sk reload",
+    "usage": "/sk reload <script>",
+    "description": "Reload one Skript script or all scripts.",
+    "permission": "skript.reload",
+    "plugin": "Skript",
+    "category": "permissions"
+  },
+  {
+    "name": "sk info",
+    "usage": "/sk info",
+    "description": "Show loaded Skript scripts and errors.",
+    "permission": "skript.info",
+    "plugin": "Skript",
+    "category": "permissions"
+  },
+  {
+    "name": "maintenance",
+    "usage": "/maintenance on|off|status|reload",
+    "description": "Control the Maintenance whitelist and status.",
+    "permission": "maintenance.admin",
+    "plugin": "Maintenance",
+    "category": "server"
+  },
+  {
+    "name": "plugman",
+    "usage": "/plugman reload|enable|disable|list <plugin>",
+    "description": "Reload or toggle plugins without restarting the server.",
+    "permission": "plugman.admin",
+    "plugin": "PlugManX",
+    "category": "server"
+  },
+  {
+    "name": "spark",
+    "usage": "/spark tps|health|profiler <start|stop>",
+    "description": "Inspect server performance and run a profiler.",
+    "permission": "spark",
+    "plugin": "Spark",
+    "category": "server"
+  },
+  {
+    "name": "chunky",
+    "usage": "/chunky start <world> [radius]",
+    "description": "Pre-generate world chunks. Cancel with /chunky cancel.",
+    "permission": "chunky",
+    "plugin": "Chunky",
+    "category": "server"
+  },
+  {
+    "name": "papi",
+    "usage": "/papi parse <player> <placeholder>",
+    "description": "Test PlaceholderAPI placeholders. Reload with /papi reload.",
+    "permission": "placeholderapi.admin",
+    "plugin": "PlaceholderAPI",
+    "category": "server"
+  },
+  {
+    "name": "cc key give",
+    "usage": "/cc key give <player> <crate> [amount]",
+    "description": "Give a physical crate key.",
+    "permission": "chocascrates.admin",
+    "plugin": "ChocasCrates",
+    "category": "crates"
+  },
+  {
+    "name": "cc key virtual",
+    "usage": "/cc key virtual <player> <crate> [amount]",
+    "description": "Give a virtual crate key that cannot be lost.",
+    "permission": "chocascrates.admin",
+    "plugin": "ChocasCrates",
+    "category": "crates"
+  },
+  {
+    "name": "cc preview",
+    "usage": "/cc preview <crate>",
+    "description": "Preview a crate's loot pool.",
+    "permission": "chocascrates.admin",
+    "plugin": "ChocasCrates",
+    "category": "crates"
+  },
+  {
+    "name": "cc open",
+    "usage": "/cc open <crate>",
+    "description": "Open a crate.",
+    "permission": "chocascrates.use",
+    "plugin": "ChocasCrates",
+    "category": "crates"
+  },
+  {
+    "name": "cc reload",
+    "usage": "/cc reload",
+    "description": "Reload ChocasCrates configuration.",
+    "permission": "chocascrates.admin",
+    "plugin": "ChocasCrates",
+    "category": "crates"
+  },
+  {
+    "name": "cc debug",
+    "usage": "/cc debug",
+    "description": "Show crate transactions and errors.",
+    "permission": "chocascrates.admin",
+    "plugin": "ChocasCrates",
+    "category": "crates"
+  },
+  {
+    "name": "cc list",
+    "usage": "/cc list",
+    "description": "List all crates and their locations.",
+    "permission": "chocascrates.admin",
+    "plugin": "ChocasCrates",
+    "category": "crates"
+  },
+  {
+    "name": "axafkzone reload",
+    "usage": "/axafkzone reload",
+    "description": "Reload AxAFKZone rewards and zones.",
+    "permission": "axafkzone.admin",
+    "plugin": "AxAFKZone",
+    "category": "crates"
+  },
+  {
+    "name": "invsee",
+    "usage": "/invsee <player>",
+    "description": "Inspect a player's inventory.",
+    "permission": "invseeplusplus.invsee",
+    "plugin": "InvSeePlusPlus",
+    "category": "inventory"
+  },
+  {
+    "name": "endersee",
+    "usage": "/endersee <player>",
+    "description": "Inspect a player's ender chest.",
+    "permission": "invseeplusplus.endersee",
+    "plugin": "InvSeePlusPlus",
+    "category": "inventory"
+  }
+]

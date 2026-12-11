@@ -154,6 +154,9 @@ class Config:
     weekly_reward_channel_id: int | None = None
     weekly_reward_commands: dict[str, dict[int, str]] = field(default_factory=dict)
 
+    staff_commands_channel_id: int | None = None
+    staff_commands_refresh_seconds: int = 900
+
     staff_chat_channel_id: int | None = None
     polls_channel_id: int | None = None
     giveaway_channel_id: int | None = None
@@ -279,6 +282,10 @@ class Config:
                 _int("WEEKLY_REWARD_CHANNEL_ID") or _int("LEADERBOARD_CHANNEL_ID")
             ),
             weekly_reward_commands=_reward_commands(),
+            staff_commands_channel_id=_int("STAFF_COMMANDS_CHANNEL_ID"),
+            staff_commands_refresh_seconds=max(
+                120, _int("STAFF_COMMANDS_REFRESH_SECONDS", 900) or 900
+            ),
             staff_chat_channel_id=_int("STAFF_CHAT_CHANNEL_ID"),
             polls_channel_id=_int("POLLS_CHANNEL_ID"),
             giveaway_channel_id=_int("GIVEAWAY_CHANNEL_ID"),
@@ -344,6 +351,11 @@ class Config:
             warnings.append("GIVEAWAY_CHANNEL_ID is not set - giveaway results will not reach Discord.")
         if self.leaderboard_channel_id is None:
             warnings.append("LEADERBOARD_CHANNEL_ID is not set - the auto-updating leaderboard is disabled.")
+        if self.staff_commands_channel_id is None:
+            warnings.append(
+                "STAFF_COMMANDS_CHANNEL_ID is not set - configure the A-team command "
+                "reference with /staffcommands setup in Discord."
+            )
         if self.weekly_reward_commands and not self.rcon_enabled:
             warnings.append("Weekly rewards are configured but RCON_ENABLED is false - they cannot be delivered.")
         return warnings
